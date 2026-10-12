@@ -1,0 +1,6 @@
+{
+  "name": "ThermalPrint Studio - Criador de Etiquetas e Tags Térmicas",
+  "description": "Aplicativo para criar, personalizar e imprimir tags, adesivos e etiquetas em impressoras térmicas mini via Bluetooth ou rolos/A4 com códigos de barra, QR codes e biblioteca de ícones.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

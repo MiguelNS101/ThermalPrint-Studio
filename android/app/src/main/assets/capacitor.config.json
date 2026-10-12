@@ -1,0 +1,9 @@
+{
+	"appId": "com.thermalprint.labelmaker",
+	"appName": "Criador de Etiquetas Térmicas",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https",
+		"cleartext": true
+	}
+}

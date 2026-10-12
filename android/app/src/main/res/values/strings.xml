@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Criador de Etiquetas Térmicas</string>
+    <string name="title_activity_main">Criador de Etiquetas Térmicas</string>
+    <string name="package_name">com.thermalprint.labelmaker</string>
+    <string name="custom_url_scheme">com.thermalprint.labelmaker</string>
+</resources>
