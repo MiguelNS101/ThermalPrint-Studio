@@ -255,14 +255,20 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
           case 'image': {
             const imgEl = el as ImageElement;
             if (imgEl.src) {
-              const img = await getImageBitmap(imgEl.src);
-              if (img) {
-                // Thermal images: crisp rendering without blurry interpolation
-                ctx.imageSmoothingEnabled = false;
-                ctx.drawImage(img, x, y, w, h);
-                ctx.imageSmoothingEnabled = true;
+              if (w > 0 && h > 0) {
+                try {
+                  const img = await getImageBitmap(imgEl.src);
+                  if (img && img.complete && img.naturalWidth > 0) {
+                    // Thermal images: crisp rendering without blurry interpolation
+                    ctx.imageSmoothingEnabled = false;
+                    ctx.drawImage(img, x, y, w, h);
+                    ctx.imageSmoothingEnabled = true;
+                  }
+                } catch (err) {
+                  console.warn('Could not draw image on canvas:', err);
+                }
               }
-            } else {
+            } else if (w > 0 && h > 0) {
               // Placeholder box
               ctx.strokeStyle = '#cccccc';
               ctx.lineWidth = 1;
@@ -276,41 +282,68 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
           }
 
           case 'barcode': {
-            const bcEl = el as BarcodeElement;
-            const barcodeCanvas = renderBarcodeCanvas(
-              bcEl.data,
-              bcEl.format,
-              bcEl.showText,
-              bcEl.lineColor,
-              Math.max(200, Math.round(w * 2)),
-              Math.max(80, Math.round(h * 2))
-            );
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(barcodeCanvas, x, y, w, h);
-            ctx.imageSmoothingEnabled = true;
+            if (w > 0 && h > 0) {
+              try {
+                const bcEl = el as BarcodeElement;
+                const barcodeCanvas = renderBarcodeCanvas(
+                  bcEl.data,
+                  bcEl.format,
+                  bcEl.showText,
+                  bcEl.lineColor,
+                  Math.max(200, Math.round(w * 2)),
+                  Math.max(80, Math.round(h * 2))
+                );
+                if (barcodeCanvas) {
+                  ctx.imageSmoothingEnabled = false;
+                  ctx.drawImage(barcodeCanvas, x, y, w, h);
+                  ctx.imageSmoothingEnabled = true;
+                }
+              } catch (err) {
+                console.warn('Could not draw barcode on canvas:', err);
+              }
+            }
             break;
           }
 
           case 'qrcode': {
-            const qrEl = el as QrCodeElement;
-            const qrCanvas = await renderQrCodeCanvas(
-              qrEl.data,
-              qrEl.errorCorrectionLevel,
-              qrEl.color,
-              qrEl.bgColor,
-              Math.max(160, Math.round(w * 2))
-            );
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(qrCanvas, x, y, w, h);
-            ctx.imageSmoothingEnabled = true;
+            if (w > 0 && h > 0) {
+              try {
+                const qrEl = el as QrCodeElement;
+                const qrCanvas = await renderQrCodeCanvas(
+                  qrEl.data,
+                  qrEl.errorCorrectionLevel,
+                  qrEl.color,
+                  qrEl.bgColor,
+                  Math.max(160, Math.round(w * 2))
+                );
+                if (qrCanvas) {
+                  ctx.imageSmoothingEnabled = false;
+                  ctx.drawImage(qrCanvas, x, y, w, h);
+                  ctx.imageSmoothingEnabled = true;
+                }
+              } catch (err) {
+                console.warn('Could not draw QR code on canvas:', err);
+              }
+            }
             break;
           }
 
           case 'icon': {
-            const iconEl = el as IconElement;
-            const img = await getCachedSvg(iconEl.svgContent, iconEl.color || '#000000', w, h);
-            if (img) {
-              ctx.drawImage(img, x, y, w, h);
+            if (w > 0 && h > 0) {
+              const iconEl = el as IconElement;
+              try {
+                const img = await getCachedSvg(iconEl.svgContent, iconEl.color || '#000000', w, h);
+                if (img && img.complete && img.naturalWidth > 0) {
+                  ctx.drawImage(img, x, y, w, h);
+                } else {
+                  // Fallback outline if loading
+                  ctx.strokeStyle = '#cbd5e1';
+                  ctx.lineWidth = 1;
+                  ctx.strokeRect(x, y, w, h);
+                }
+              } catch (err) {
+                console.warn('Could not draw icon on canvas:', err);
+              }
             }
             break;
           }
@@ -945,45 +978,40 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
         nextH = Math.max(minSize, dragState.initialElH + deltaY);
       } else if (dragState.type === 'resize-sw') {
         const wDelta = -deltaX;
-        if (dragState.initialElW + wDelta >= minSize) {
-          nextW = dragState.initialElW + wDelta;
-          nextX = dragState.initialElX + deltaX;
-        }
+        nextW = Math.max(minSize, dragState.initialElW + wDelta);
+        nextX = dragState.initialElX + (dragState.initialElW - nextW);
         nextH = Math.max(minSize, dragState.initialElH + deltaY);
       } else if (dragState.type === 'resize-ne') {
         nextW = Math.max(minSize, dragState.initialElW + deltaX);
         const hDelta = -deltaY;
-        if (dragState.initialElH + hDelta >= minSize) {
-          nextH = dragState.initialElH + hDelta;
-          nextY = dragState.initialElY + deltaY;
-        }
+        nextH = Math.max(minSize, dragState.initialElH + hDelta);
+        nextY = dragState.initialElY + (dragState.initialElH - nextH);
       } else if (dragState.type === 'resize-nw') {
         const wDelta = -deltaX;
-        if (dragState.initialElW + wDelta >= minSize) {
-          nextW = dragState.initialElW + wDelta;
-          nextX = dragState.initialElX + deltaX;
-        }
+        nextW = Math.max(minSize, dragState.initialElW + wDelta);
+        nextX = dragState.initialElX + (dragState.initialElW - nextW);
         const hDelta = -deltaY;
-        if (dragState.initialElH + hDelta >= minSize) {
-          nextH = dragState.initialElH + hDelta;
-          nextY = dragState.initialElY + deltaY;
-        }
+        nextH = Math.max(minSize, dragState.initialElH + hDelta);
+        nextY = dragState.initialElY + (dragState.initialElH - nextH);
       }
 
       if (snapToGrid) {
         const step = gridSizeMm || 1;
-        nextW = Math.max(step, Math.round(nextW / step) * step);
-        nextH = Math.max(step, Math.round(nextH / step) * step);
+        nextW = Math.max(minSize, Math.max(step, Math.round(nextW / step) * step));
+        nextH = Math.max(minSize, Math.max(step, Math.round(nextH / step) * step));
         nextX = Math.round(nextX / step) * step;
         nextY = Math.round(nextY / step) * step;
       }
 
-      updateElement(dragState.elementId, {
-        x: Math.round(nextX * 10) / 10,
-        y: Math.round(nextY * 10) / 10,
-        width: Math.round(nextW * 10) / 10,
-        height: Math.round(nextH * 10) / 10,
-      });
+      // Safeguard finite numbers
+      if (Number.isFinite(nextX) && Number.isFinite(nextY) && Number.isFinite(nextW) && Number.isFinite(nextH)) {
+        updateElement(dragState.elementId, {
+          x: Math.round(nextX * 10) / 10,
+          y: Math.round(nextY * 10) / 10,
+          width: Math.max(minSize, Math.round(nextW * 10) / 10),
+          height: Math.max(minSize, Math.round(nextH * 10) / 10),
+        });
+      }
     }
   };
 

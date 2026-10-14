@@ -35,47 +35,64 @@ export function getCachedSvg(
 
   return new Promise((resolve) => {
     let fullSvg = (svgContent || '').trim();
-    if (!fullSvg) {
-      resolve(new Image());
-      return;
-    }
+    // Clean up XML / DOCTYPE headers if present
+    fullSvg = fullSvg.replace(/<\?xml[^>]*\?>/gi, '').replace(/<!DOCTYPE[^>]*>/gi, '').trim();
 
-    if (!fullSvg.includes('<svg')) {
+    if (!fullSvg) {
+      fullSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${w}" height="${h}" fill="${safeColor}"><circle cx="12" cy="12" r="10"/></svg>`;
+    } else if (!fullSvg.includes('<svg')) {
       fullSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${w}" height="${h}" fill="${safeColor}" style="color:${safeColor}">${fullSvg.replace(/currentColor/g, safeColor)}</svg>`;
     } else {
       if (!fullSvg.includes('xmlns=')) {
         fullSvg = fullSvg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
       }
       fullSvg = fullSvg.replace(/currentColor/g, safeColor);
-      if (!fullSvg.includes('width=')) {
+      if (!/width=/i.test(fullSvg)) {
         fullSvg = fullSvg.replace('<svg', `<svg width="${w}" height="${h}"`);
       } else {
         fullSvg = fullSvg
-          .replace(/width="[^"]*"/, `width="${w}"`)
-          .replace(/height="[^"]*"/, `height="${h}"`);
+          .replace(/width=["'][^"']*["']/i, `width="${w}"`)
+          .replace(/height=["'][^"']*["']/i, `height="${h}"`);
+      }
+      if (!/viewBox=/i.test(fullSvg)) {
+        fullSvg = fullSvg.replace('<svg', '<svg viewBox="0 0 24 24"');
       }
     }
 
     const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(fullSvg)}`;
     const img = new Image();
     img.crossOrigin = 'anonymous';
+
+    const handleSuccess = () => {
+      svgCache.set(key, img);
+      resolve(img);
+    };
+
+    const handleFallback = () => {
+      // Safe fallback vector image that never fails to decode
+      const fallbackSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 24 24" fill="${safeColor}"><circle cx="12" cy="12" r="9"/></svg>`;
+      const fallbackImg = new Image();
+      fallbackImg.onload = () => {
+        svgCache.set(key, fallbackImg);
+        resolve(fallbackImg);
+      };
+      fallbackImg.onerror = () => resolve(fallbackImg);
+      fallbackImg.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(fallbackSvg)}`;
+    };
+
     img.onload = () => {
       if ('decode' in img) {
         img
           .decode()
-          .catch(() => {})
-          .then(() => {
-            svgCache.set(key, img);
-            resolve(img);
-          });
+          .then(handleSuccess)
+          .catch(() => handleSuccess());
       } else {
-        svgCache.set(key, img);
-        resolve(img);
+        handleSuccess();
       }
     };
     img.onerror = (e) => {
-      console.warn('Failed to load SVG data URL', e);
-      resolve(img);
+      console.warn('Failed to load SVG data URL, applying safe fallback:', e);
+      handleFallback();
     };
     img.src = dataUrl;
   });
@@ -215,12 +232,16 @@ export async function renderProjectToCanvas(
 
       case 'image': {
         const imgEl = el as ImageElement;
-        if (imgEl.src) {
-          const img = await getCachedImage(imgEl.src);
-          if (img) {
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(img, x, y, w, h);
-            ctx.imageSmoothingEnabled = true;
+        if (imgEl.src && w > 0 && h > 0) {
+          try {
+            const img = await getCachedImage(imgEl.src);
+            if (img && img.complete && img.naturalWidth > 0) {
+              ctx.imageSmoothingEnabled = false;
+              ctx.drawImage(img, x, y, w, h);
+              ctx.imageSmoothingEnabled = true;
+            }
+          } catch (err) {
+            console.warn('Failed to draw image in labelRenderer:', err);
           }
         }
         break;
@@ -233,17 +254,25 @@ export async function renderProjectToCanvas(
           barcodeData = substitutePlaceholders(barcodeData, rowData);
         }
 
-        const barcodeCanvas = renderBarcodeCanvas(
-          barcodeData,
-          bcEl.format,
-          bcEl.showText,
-          bcEl.lineColor,
-          Math.max(200, Math.round(w * 2)),
-          Math.max(80, Math.round(h * 2))
-        );
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(barcodeCanvas, x, y, w, h);
-        ctx.imageSmoothingEnabled = true;
+        if (w > 0 && h > 0) {
+          try {
+            const barcodeCanvas = renderBarcodeCanvas(
+              barcodeData,
+              bcEl.format,
+              bcEl.showText,
+              bcEl.lineColor,
+              Math.max(200, Math.round(w * 2)),
+              Math.max(80, Math.round(h * 2))
+            );
+            if (barcodeCanvas) {
+              ctx.imageSmoothingEnabled = false;
+              ctx.drawImage(barcodeCanvas, x, y, w, h);
+              ctx.imageSmoothingEnabled = true;
+            }
+          } catch (err) {
+            console.warn('Failed to draw barcode in labelRenderer:', err);
+          }
+        }
         break;
       }
 
@@ -254,24 +283,38 @@ export async function renderProjectToCanvas(
           qrData = substitutePlaceholders(qrData, rowData);
         }
 
-        const qrCanvas = await renderQrCodeCanvas(
-          qrData,
-          qrEl.errorCorrectionLevel,
-          qrEl.color,
-          qrEl.bgColor,
-          Math.max(160, Math.round(w * 2))
-        );
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(qrCanvas, x, y, w, h);
-        ctx.imageSmoothingEnabled = true;
+        if (w > 0 && h > 0) {
+          try {
+            const qrCanvas = await renderQrCodeCanvas(
+              qrData,
+              qrEl.errorCorrectionLevel,
+              qrEl.color,
+              qrEl.bgColor,
+              Math.max(160, Math.round(w * 2))
+            );
+            if (qrCanvas) {
+              ctx.imageSmoothingEnabled = false;
+              ctx.drawImage(qrCanvas, x, y, w, h);
+              ctx.imageSmoothingEnabled = true;
+            }
+          } catch (err) {
+            console.warn('Failed to draw qrcode in labelRenderer:', err);
+          }
+        }
         break;
       }
 
       case 'icon': {
         const iconEl = el as IconElement;
-        const img = await getCachedSvg(iconEl.svgContent, iconEl.color || '#000000', w, h);
-        if (img) {
-          ctx.drawImage(img, x, y, w, h);
+        if (w > 0 && h > 0) {
+          try {
+            const img = await getCachedSvg(iconEl.svgContent, iconEl.color || '#000000', w, h);
+            if (img && img.complete && img.naturalWidth > 0) {
+              ctx.drawImage(img, x, y, w, h);
+            }
+          } catch (err) {
+            console.warn('Failed to draw icon in labelRenderer:', err);
+          }
         }
         break;
       }
