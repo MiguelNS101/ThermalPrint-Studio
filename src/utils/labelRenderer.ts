@@ -14,8 +14,79 @@ import { drawThermalBorder } from './borderRenderer';
 import { createLabelShapePath } from './shapeRenderer';
 import { applyFloydSteinbergToCanvas } from './thermalDither';
 
-// SVG cache
+// Bounded caches to prevent unbounded memory growth during continuous editing
+const MAX_CACHE_ENTRIES = 200;
 const svgCache = new Map<string, HTMLImageElement>();
+
+function setBoundedCache<K, V>(cache: Map<K, V>, key: K, value: V) {
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+}
+
+/**
+ * Strips potentially unsafe script/event markup from imported SVG strings.
+ */
+export function sanitizeSvgMarkup(rawSvg: string): string {
+  return (rawSvg || '')
+    .replace(/<\?xml[^>]*\?>/gi, '')
+    .replace(/<!DOCTYPE[^>]*>/gi, '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '')
+    .trim();
+}
+
+/**
+ * Normalizes an SVG string (either full <svg> or inner paths) into a safe SVG data URL,
+ * modifying ONLY the root <svg> opening tag so inner element dimensions are preserved.
+ */
+export function buildSafeSvgDataUrl(
+  svgContent: string,
+  color: string,
+  width = 128,
+  height = 128
+): string {
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  const safeColor = color || '#000000';
+  let fullSvg = sanitizeSvgMarkup(svgContent);
+
+  if (!fullSvg) {
+    fullSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${w}" height="${h}" fill="${safeColor}"><circle cx="12" cy="12" r="10"/></svg>`;
+  } else if (!/<svg\b/i.test(fullSvg)) {
+    fullSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${w}" height="${h}" fill="${safeColor}" style="color:${safeColor}">${fullSvg.replace(/currentColor/gi, safeColor)}</svg>`;
+  } else {
+    fullSvg = fullSvg.replace(/currentColor/gi, safeColor);
+    fullSvg = fullSvg.replace(/<svg\b[^>]*>/i, (openTag) => {
+      let tag = openTag;
+      if (!/\bxmlns\s*=/i.test(tag)) {
+        tag = tag.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+      }
+      if (/\bwidth\s*=/i.test(tag)) {
+        tag = tag.replace(/\bwidth\s*=\s*["'][^"']*["']/i, `width="${w}"`);
+      } else {
+        tag = tag.replace(/<svg\b/i, `<svg width="${w}"`);
+      }
+      if (/\bheight\s*=/i.test(tag)) {
+        tag = tag.replace(/\bheight\s*=\s*["'][^"']*["']/i, `height="${h}"`);
+      } else {
+        tag = tag.replace(/<svg\b/i, `<svg height="${h}"`);
+      }
+      if (!/\bviewBox\s*=/i.test(tag)) {
+        tag = tag.replace(/<svg\b/i, '<svg viewBox="0 0 24 24"');
+      }
+      return tag;
+    });
+  }
+
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(fullSvg)}`;
+}
 
 /**
  * Loads an SVG vector into an HTMLImageElement using a reliable data URI.
@@ -34,37 +105,12 @@ export function getCachedSvg(
   if (svgCache.has(key)) return Promise.resolve(svgCache.get(key)!);
 
   return new Promise((resolve) => {
-    let fullSvg = (svgContent || '').trim();
-    // Clean up XML / DOCTYPE headers if present
-    fullSvg = fullSvg.replace(/<\?xml[^>]*\?>/gi, '').replace(/<!DOCTYPE[^>]*>/gi, '').trim();
-
-    if (!fullSvg) {
-      fullSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${w}" height="${h}" fill="${safeColor}"><circle cx="12" cy="12" r="10"/></svg>`;
-    } else if (!fullSvg.includes('<svg')) {
-      fullSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${w}" height="${h}" fill="${safeColor}" style="color:${safeColor}">${fullSvg.replace(/currentColor/g, safeColor)}</svg>`;
-    } else {
-      if (!fullSvg.includes('xmlns=')) {
-        fullSvg = fullSvg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-      }
-      fullSvg = fullSvg.replace(/currentColor/g, safeColor);
-      if (!/width=/i.test(fullSvg)) {
-        fullSvg = fullSvg.replace('<svg', `<svg width="${w}" height="${h}"`);
-      } else {
-        fullSvg = fullSvg
-          .replace(/width=["'][^"']*["']/i, `width="${w}"`)
-          .replace(/height=["'][^"']*["']/i, `height="${h}"`);
-      }
-      if (!/viewBox=/i.test(fullSvg)) {
-        fullSvg = fullSvg.replace('<svg', '<svg viewBox="0 0 24 24"');
-      }
-    }
-
-    const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(fullSvg)}`;
+    const dataUrl = buildSafeSvgDataUrl(svgContent, safeColor, w, h);
     const img = new Image();
     img.crossOrigin = 'anonymous';
 
     const handleSuccess = () => {
-      svgCache.set(key, img);
+      setBoundedCache(svgCache, key, img);
       resolve(img);
     };
 
@@ -73,7 +119,7 @@ export function getCachedSvg(
       const fallbackSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 24 24" fill="${safeColor}"><circle cx="12" cy="12" r="9"/></svg>`;
       const fallbackImg = new Image();
       fallbackImg.onload = () => {
-        svgCache.set(key, fallbackImg);
+        setBoundedCache(svgCache, key, fallbackImg);
         resolve(fallbackImg);
       };
       fallbackImg.onerror = () => resolve(fallbackImg);
@@ -108,7 +154,7 @@ function getCachedImage(src: string): Promise<HTMLImageElement | null> {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
-      imgCache.set(src, img);
+      setBoundedCache(imgCache, src, img);
       resolve(img);
     };
     img.onerror = () => resolve(null);
@@ -339,9 +385,9 @@ export async function renderProjectToCanvas(
           ctx.stroke();
         } else if (shapeEl.shapeType === 'circle') {
           ctx.beginPath();
-          ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
+          ctx.ellipse(cx, cy, Math.max(0.1, w / 2), Math.max(0.1, h / 2), 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.stroke();
+          if (shapeEl.strokeWidth > 0) ctx.stroke();
         } else {
           ctx.fillRect(x, y, w, h);
           if (shapeEl.strokeWidth > 0) ctx.strokeRect(x, y, w, h);

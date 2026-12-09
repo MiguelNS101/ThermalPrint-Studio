@@ -34,19 +34,19 @@ export const MobileContextualBar: React.FC<MobileContextualBarProps> = ({ onOpen
   const getElementIcon = () => {
     switch (selectedElement.type) {
       case 'text':
-        return <Type className="w-4 h-4 text-neutral-800" />;
+        return <Type className="w-4 h-4 text-neutral-100" />;
       case 'image':
-        return <ImageIcon className="w-4 h-4 text-blue-600" />;
+        return <ImageIcon className="w-4 h-4 text-blue-400" />;
       case 'barcode':
-        return <Barcode className="w-4 h-4 text-emerald-600" />;
+        return <Barcode className="w-4 h-4 text-emerald-400" />;
       case 'qrcode':
-        return <QrCode className="w-4 h-4 text-purple-600" />;
+        return <QrCode className="w-4 h-4 text-purple-400" />;
       case 'icon':
-        return <Smile className="w-4 h-4 text-amber-600" />;
+        return <Smile className="w-4 h-4 text-amber-400" />;
       case 'border':
-        return <Square className="w-4 h-4 text-rose-600" />;
+        return <Square className="w-4 h-4 text-rose-400" />;
       case 'shape':
-        return <Minus className="w-4 h-4 text-neutral-600" />;
+        return <Minus className="w-4 h-4 text-neutral-300" />;
       default:
         return null;
     }
@@ -74,10 +74,10 @@ export const MobileContextualBar: React.FC<MobileContextualBarProps> = ({ onOpen
   };
 
   return (
-    <div className="fixed bottom-[68px] left-3 right-3 z-30 md:hidden flex items-center justify-between gap-1.5 p-1.5 bg-neutral-900/95 backdrop-blur-md text-white rounded-xl shadow-xl border border-neutral-800 animate-in fade-in slide-in-from-bottom-2 duration-150 select-none">
+    <div className="fixed bottom-[68px] left-3 right-3 z-30 md:hidden flex items-center justify-between gap-1.5 p-1.5 bg-neutral-900/95 dark:bg-neutral-800/95 backdrop-blur-md text-white rounded-xl shadow-xl border border-neutral-800 dark:border-neutral-700 animate-in fade-in slide-in-from-bottom-2 duration-150 select-none">
       {/* Element Info */}
       <div className="flex items-center gap-2 pl-2 pr-1 min-w-0 flex-1">
-        <div className="w-6 h-6 rounded-md bg-neutral-800 flex items-center justify-center shrink-0">
+        <div className="w-6 h-6 rounded-md bg-neutral-800 dark:bg-neutral-900 flex items-center justify-center shrink-0">
           {getElementIcon()}
         </div>
         <div className="min-w-0">

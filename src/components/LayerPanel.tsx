@@ -80,9 +80,10 @@ export const LayerPanel: React.FC = () => {
     }
   };
 
-  // --- Touch / Pointer Events (for Mobile and Stylus) ---
+  // --- Touch / Pointer Events (Grip Handle) ---
   const handlePointerDown = (e: React.PointerEvent, elementId: string, index: number) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
 
     activePointerIdRef.current = e.pointerId;
     dragStartIndexRef.current = index;
@@ -196,19 +197,19 @@ export const LayerPanel: React.FC = () => {
   const getElementIcon = (el: CanvasElement) => {
     switch (el.type) {
       case 'text':
-        return <Type className="w-3.5 h-3.5 text-blue-600 shrink-0" />;
+        return <Type className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
       case 'image':
-        return <ImageIcon className="w-3.5 h-3.5 text-purple-600 shrink-0" />;
+        return <ImageIcon className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />;
       case 'barcode':
-        return <Barcode className="w-3.5 h-3.5 text-emerald-600 shrink-0" />;
+        return <Barcode className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />;
       case 'qrcode':
-        return <QrCode className="w-3.5 h-3.5 text-indigo-600 shrink-0" />;
+        return <QrCode className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />;
       case 'icon':
-        return <Smile className="w-3.5 h-3.5 text-amber-600 shrink-0" />;
+        return <Smile className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />;
       case 'border':
-        return <Square className="w-3.5 h-3.5 text-neutral-600 shrink-0" />;
+        return <Square className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-300 shrink-0" />;
       case 'shape':
-        return <Minus className="w-3.5 h-3.5 text-neutral-600 shrink-0" />;
+        return <Minus className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-300 shrink-0" />;
       default:
         return <Layers className="w-3.5 h-3.5 text-neutral-400 shrink-0" />;
     }
@@ -237,10 +238,10 @@ export const LayerPanel: React.FC = () => {
 
   if (project.elements.length === 0) {
     return (
-      <div className="p-6 text-center text-neutral-400 text-xs">
+      <div className="p-6 text-center text-neutral-400 dark:text-neutral-500 text-xs">
         <Layers className="w-8 h-8 mx-auto mb-2 opacity-40" />
         <p>Nenhuma camada no design.</p>
-        <p className="text-[11px] mt-1 text-neutral-400">Adicione textos, códigos ou imagens pela barra.</p>
+        <p className="text-[11px] mt-1 text-neutral-400 dark:text-neutral-500">Adicione textos, códigos ou imagens pela barra.</p>
       </div>
     );
   }
@@ -248,12 +249,12 @@ export const LayerPanel: React.FC = () => {
   return (
     <div className="flex flex-col h-full overflow-hidden text-xs select-none">
       {/* Header Info with Reordering Hint */}
-      <div className="p-2.5 px-3 border-b border-neutral-100 bg-neutral-50/70 flex items-center justify-between text-neutral-600 text-[11px] shrink-0">
-        <div className="flex items-center gap-1.5 font-medium text-neutral-700">
-          <GripVertical className="w-3.5 h-3.5 text-neutral-400" />
+      <div className="p-2.5 px-3 border-b border-neutral-100 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/70 flex items-center justify-between text-neutral-600 dark:text-neutral-400 text-[11px] shrink-0">
+        <div className="flex items-center gap-1.5 font-medium text-neutral-700 dark:text-neutral-300">
+          <GripVertical className="w-3.5 h-3.5 text-neutral-400 dark:text-neutral-500" />
           <span>{sortedLayers.length} camadas · Arraste para reordenar</span>
         </div>
-        <span className="text-[10px] text-neutral-400 font-mono">Topo ➔ Base</span>
+        <span className="text-[10px] text-neutral-400 dark:text-neutral-500 font-mono">Topo ➔ Base</span>
       </div>
 
       {/* Active dragging notification bar */}
@@ -285,22 +286,29 @@ export const LayerPanel: React.FC = () => {
                   if (node) itemRefs.current.set(el.id, node);
                   else itemRefs.current.delete(el.id);
                 }}
-                draggable={true}
-                onDragStart={(e) => handleHtml5DragStart(e, el.id, index)}
+                draggable={!isPointerDragging}
+                onDragStart={(e) => {
+                  if (isPointerDragging) {
+                    e.preventDefault();
+                    return;
+                  }
+                  handleHtml5DragStart(e, el.id, index);
+                }}
                 onDragOver={(e) => handleHtml5DragOver(e, index)}
                 onDrop={(e) => handleHtml5Drop(e, index)}
                 onDragEnd={handleHtml5DragEnd}
                 onClick={() => setSelectedElementId(el.id)}
                 className={`group flex items-center justify-between p-2 rounded-lg border transition-all cursor-pointer ${
                   isBeingDragged
-                    ? 'opacity-40 bg-blue-100/70 border-blue-400 ring-2 ring-blue-500 scale-[0.98]'
+                    ? 'opacity-40 bg-blue-100/70 dark:bg-blue-950/60 border-blue-400 ring-2 ring-blue-500 scale-[0.98]'
                     : isSelected
-                    ? 'border-blue-600 bg-blue-50/70 shadow-2xs'
-                    : 'border-neutral-200 hover:border-neutral-300 bg-white hover:bg-neutral-50/50'
+                    ? 'border-blue-600 dark:border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 shadow-2xs'
+                    : 'border-neutral-200 dark:border-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-700 bg-white dark:bg-neutral-800/60 hover:bg-neutral-50/50 dark:hover:bg-neutral-800'
                 } ${el.hidden ? 'opacity-50' : ''}`}
               >
                 {/* Drag Handle: Touch & Pointer Capture */}
                 <div
+                  draggable={false}
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     handlePointerDown(e, el.id, index);
@@ -308,7 +316,7 @@ export const LayerPanel: React.FC = () => {
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
                   onPointerCancel={handlePointerUp}
-                  className="p-1 -ml-1 mr-1 text-neutral-400 hover:text-neutral-700 active:text-blue-600 rounded cursor-grab active:cursor-grabbing touch-none flex items-center justify-center shrink-0 min-w-[28px] min-h-[36px]"
+                  className="p-1 -ml-1 mr-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 active:text-blue-600 rounded cursor-grab active:cursor-grabbing touch-none flex items-center justify-center shrink-0 min-w-[28px] min-h-[36px]"
                   title="Segure e arraste para reordenar"
                   aria-label="Reordenar camada"
                 >
@@ -321,12 +329,12 @@ export const LayerPanel: React.FC = () => {
                   <div className="min-w-0 flex-1">
                     <span
                       className={`block truncate font-medium ${
-                        isSelected ? 'text-blue-950 font-semibold' : 'text-neutral-800'
+                        isSelected ? 'text-blue-950 dark:text-blue-200 font-semibold' : 'text-neutral-800 dark:text-neutral-200'
                       }`}
                     >
                       {getElementLabel(el)}
                     </span>
-                    <span className="text-[9px] font-mono text-neutral-400">
+                    <span className="text-[9px] font-mono text-neutral-400 dark:text-neutral-500">
                       {el.width}×{el.height}mm {el.rotation ? `· ${el.rotation}°` : ''} · zIndex: {el.zIndex}
                     </span>
                   </div>
@@ -343,8 +351,8 @@ export const LayerPanel: React.FC = () => {
                     onClick={() => toggleElementVisibility(el.id)}
                     className={`p-1 rounded transition-colors cursor-pointer ${
                       el.hidden
-                        ? 'text-neutral-400 hover:text-neutral-700 bg-neutral-100'
-                        : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100'
+                        ? 'text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 bg-neutral-100 dark:bg-neutral-800'
+                        : 'text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-700'
                     }`}
                     title={el.hidden ? 'Exibir elemento' : 'Ocultar elemento'}
                   >
@@ -357,8 +365,8 @@ export const LayerPanel: React.FC = () => {
                     onClick={() => toggleElementLock(el.id)}
                     className={`p-1 rounded transition-colors cursor-pointer ${
                       el.locked
-                        ? 'text-amber-600 bg-amber-50'
-                        : 'text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100'
+                        ? 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60'
+                        : 'text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-700'
                     }`}
                     title={el.locked ? 'Desbloquear elemento' : 'Bloquear elemento'}
                   >
@@ -370,7 +378,7 @@ export const LayerPanel: React.FC = () => {
                     type="button"
                     onClick={() => moveLayer(el.id, 'up')}
                     disabled={isTop}
-                    className="p-1 text-neutral-400 hover:text-neutral-800 disabled:opacity-20 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
+                    className="p-1 text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-100 disabled:opacity-20 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded transition-colors cursor-pointer"
                     title="Subir camada um nível"
                   >
                     <ChevronUp className="w-3.5 h-3.5" />
@@ -380,7 +388,7 @@ export const LayerPanel: React.FC = () => {
                     type="button"
                     onClick={() => moveLayer(el.id, 'down')}
                     disabled={isBottom}
-                    className="p-1 text-neutral-400 hover:text-neutral-800 disabled:opacity-20 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
+                    className="p-1 text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-100 disabled:opacity-20 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded transition-colors cursor-pointer"
                     title="Descer camada um nível"
                   >
                     <ChevronDown className="w-3.5 h-3.5" />
@@ -391,7 +399,7 @@ export const LayerPanel: React.FC = () => {
                     type="button"
                     onClick={() => bringToFront(el.id)}
                     disabled={isTop}
-                    className="p-1 text-neutral-400 hover:text-neutral-800 disabled:opacity-20 hover:bg-neutral-100 rounded transition-colors cursor-pointer hidden sm:block"
+                    className="p-1 text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-100 disabled:opacity-20 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded transition-colors cursor-pointer hidden sm:block"
                     title="Trazer para o topo absoluto"
                   >
                     <ArrowUpToLine className="w-3.5 h-3.5" />
@@ -401,7 +409,7 @@ export const LayerPanel: React.FC = () => {
                     type="button"
                     onClick={() => sendToBack(el.id)}
                     disabled={isBottom}
-                    className="p-1 text-neutral-400 hover:text-neutral-800 disabled:opacity-20 hover:bg-neutral-100 rounded transition-colors cursor-pointer hidden sm:block"
+                    className="p-1 text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-100 disabled:opacity-20 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded transition-colors cursor-pointer hidden sm:block"
                     title="Enviar para a base absoluta"
                   >
                     <ArrowDownToLine className="w-3.5 h-3.5" />
@@ -411,7 +419,7 @@ export const LayerPanel: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => duplicateElement(el.id)}
-                    className="p-1 text-neutral-400 hover:text-neutral-800 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
+                    className="p-1 text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded transition-colors cursor-pointer"
                     title="Duplicar camada"
                   >
                     <Copy className="w-3.5 h-3.5" />
@@ -420,7 +428,7 @@ export const LayerPanel: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => removeElement(el.id)}
-                    className="p-1 text-neutral-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                    className="p-1 text-neutral-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded transition-colors cursor-pointer"
                     title="Excluir camada"
                   >
                     <Trash2 className="w-3.5 h-3.5" />

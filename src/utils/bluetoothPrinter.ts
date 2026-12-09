@@ -92,6 +92,10 @@ export async function sendEscPosToPrinter(
   const CHUNK_SIZE = 100; // Safe MTU size for BLE packets
   const totalChunks = Math.ceil(data.length / CHUNK_SIZE);
 
+  if (printer.device.gatt && !printer.device.gatt.connected) {
+    await printer.device.gatt.connect();
+  }
+
   for (let i = 0; i < totalChunks; i++) {
     const start = i * CHUNK_SIZE;
     const end = Math.min(start + CHUNK_SIZE, data.length);
@@ -99,6 +103,8 @@ export async function sendEscPosToPrinter(
 
     if (printer.characteristic.properties.writeWithoutResponse && printer.characteristic.writeValueWithoutResponse) {
       await printer.characteristic.writeValueWithoutResponse(chunk);
+    } else if (printer.characteristic.writeValueWithResponse) {
+      await printer.characteristic.writeValueWithResponse(chunk);
     } else {
       await printer.characteristic.writeValue(chunk);
     }

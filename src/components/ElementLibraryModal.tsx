@@ -236,12 +236,19 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
   const [cloudSearchError, setCloudSearchError] = useState<string | null>(null);
   const [loadingIconId, setLoadingIconId] = useState<string | null>(null);
 
+  // Sync initial tab when modal opens
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
+
   // Auto-load starter cloud icons when cloud tab opens if empty
   useEffect(() => {
-    if (activeTab === 'cloud' && cloudIcons.length === 0 && !isSearchingCloud) {
+    if (isOpen && activeTab === 'cloud' && cloudIcons.length === 0 && !isSearchingCloud) {
       searchIconifyApi('tag');
     }
-  }, [activeTab]);
+  }, [isOpen, activeTab]);
 
   if (!isOpen) return null;
 
@@ -430,19 +437,19 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-xs">
-      <div className="relative w-full max-w-3xl bg-white rounded-xl shadow-2xl border border-neutral-200 overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 dark:bg-black/75 backdrop-blur-xs">
+      <div className="relative w-full max-w-3xl bg-white dark:bg-neutral-900 rounded-xl shadow-2xl border border-neutral-200 dark:border-neutral-800 overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header with segmented tabs */}
-        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-neutral-200">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-neutral-200 dark:border-neutral-800">
           <div className="flex items-center gap-3 flex-wrap">
-            <h3 className="text-base font-semibold text-neutral-900">Biblioteca de Elementos</h3>
-            <div className="flex items-center p-0.5 bg-neutral-100 rounded-lg">
+            <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">Biblioteca de Elementos</h3>
+            <div className="flex items-center p-0.5 bg-neutral-100 dark:bg-neutral-800 rounded-lg">
               <button
                 onClick={() => setActiveTab('icons')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
                   activeTab === 'icons'
-                    ? 'bg-white text-neutral-900 shadow-xs'
-                    : 'text-neutral-600 hover:text-neutral-900'
+                    ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100 shadow-xs'
+                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
                 }`}
               >
                 Locais ({ICON_LIBRARY.length})
@@ -452,11 +459,11 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
                 onClick={() => setActiveTab('cloud')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer flex items-center gap-1 ${
                   activeTab === 'cloud'
-                    ? 'bg-white text-blue-900 shadow-xs font-semibold'
-                    : 'text-neutral-600 hover:text-neutral-900'
+                    ? 'bg-white dark:bg-neutral-700 text-blue-900 dark:text-blue-300 shadow-xs font-semibold'
+                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
                 }`}
               >
-                <Globe className="w-3.5 h-3.5 text-blue-600" />
+                <Globe className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                 <span>Nuvem / API (200k+)</span>
               </button>
 
@@ -464,8 +471,8 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
                 onClick={() => setActiveTab('borders')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
                   activeTab === 'borders'
-                    ? 'bg-white text-neutral-900 shadow-xs'
-                    : 'text-neutral-600 hover:text-neutral-900'
+                    ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100 shadow-xs'
+                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
                 }`}
               >
                 Bordas ({BORDER_PRESETS.length})
@@ -474,7 +481,7 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-neutral-400 hover:text-neutral-700 rounded-lg hover:bg-neutral-100 transition-colors cursor-pointer"
+            className="p-1.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -482,15 +489,15 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
 
         {/* TAB 1: LOCAL ICONS SEARCH */}
         {activeTab === 'icons' && (
-          <div className="p-4 border-b border-neutral-100 bg-neutral-50/50 space-y-3">
+          <div className="p-4 border-b border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/50 space-y-3">
             <div className="relative">
-              <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-neutral-400 dark:text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 placeholder="Buscar ícone local por nome (ex: lavagem, café, frágil, diamante, presente)..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 text-xs bg-white border border-neutral-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-neutral-900 focus:border-neutral-900"
+                className="w-full pl-9 pr-4 py-2 text-xs bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-neutral-900 dark:focus:ring-neutral-400 focus:border-neutral-900 dark:focus:border-neutral-500"
               />
             </div>
 
@@ -501,8 +508,8 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
                   onClick={() => setSelectedCategory(cat)}
                   className={`px-2.5 py-1 rounded-md whitespace-nowrap transition-colors cursor-pointer ${
                     selectedCategory === cat
-                      ? 'bg-neutral-900 text-white font-medium'
-                      : 'bg-white text-neutral-600 hover:text-neutral-900 border border-neutral-200'
+                      ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 font-medium'
+                      : 'bg-white dark:bg-neutral-800/80 text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 border border-neutral-200 dark:border-neutral-700'
                   }`}
                 >
                   {cat}
@@ -514,16 +521,16 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
 
         {/* TAB 2: CLOUD API SEARCH */}
         {activeTab === 'cloud' && (
-          <div className="p-4 border-b border-neutral-100 bg-blue-50/30 space-y-3">
+          <div className="p-4 border-b border-neutral-100 dark:border-neutral-800 bg-blue-50/30 dark:bg-blue-950/25 space-y-3">
             <form onSubmit={handleCloudSearchSubmit} className="flex gap-2">
               <div className="relative flex-1">
-                <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-neutral-400 dark:text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   placeholder="Pesquisar em 200.000+ ícones vetoriais da API (ex: star, heart, coffee, bag, scissors, car)..."
                   value={cloudQuery}
                   onChange={(e) => setCloudQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 text-xs bg-white border border-neutral-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600"
+                  className="w-full pl-9 pr-4 py-2 text-xs bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600"
                 />
               </div>
               <button
@@ -538,7 +545,7 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
 
             {/* Popular Search Chips */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px]">
-              <span className="text-neutral-400 font-medium shrink-0">Sugestões:</span>
+              <span className="text-neutral-400 dark:text-neutral-500 font-medium shrink-0">Sugestões:</span>
               {POPULAR_CLOUD_TAGS.map((tag) => (
                 <button
                   key={tag.label}
@@ -547,7 +554,7 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
                     setCloudQuery(tag.query);
                     searchIconifyApi(tag.query);
                   }}
-                  className="px-2 py-0.5 rounded-full bg-white border border-neutral-200 text-neutral-600 hover:text-blue-600 hover:border-blue-400 whitespace-nowrap transition-colors cursor-pointer"
+                  className="px-2 py-0.5 rounded-full bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-400 dark:hover:border-blue-500 whitespace-nowrap transition-colors cursor-pointer"
                 >
                   {tag.label}
                 </button>
@@ -564,21 +571,21 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
                 <button
                   key={icon.id}
                   onClick={() => handleSelectIcon(icon)}
-                  className="group p-3 border border-neutral-200 hover:border-neutral-900 rounded-xl hover:shadow-xs transition-all flex flex-col items-center justify-center bg-white hover:bg-neutral-50/50 text-center cursor-pointer"
+                  className="group p-3 border border-neutral-200 dark:border-neutral-800 hover:border-neutral-900 dark:hover:border-neutral-400 rounded-xl hover:shadow-xs transition-all flex flex-col items-center justify-center bg-white dark:bg-neutral-800/50 hover:bg-neutral-50/50 dark:hover:bg-neutral-800 text-center cursor-pointer"
                 >
-                  <div className="w-10 h-10 flex items-center justify-center text-neutral-900 group-hover:scale-110 transition-transform mb-2">
+                  <div className="w-10 h-10 flex items-center justify-center text-neutral-900 dark:text-neutral-100 group-hover:scale-110 transition-transform mb-2">
                     <svg
                       viewBox={icon.viewBox}
                       className="w-8 h-8"
                       dangerouslySetInnerHTML={{ __html: icon.svgPath }}
                     />
                   </div>
-                  <span className="text-xs font-medium text-neutral-800 line-clamp-1">{icon.name}</span>
-                  <span className="text-[10px] text-neutral-400 mt-0.5">{icon.category}</span>
+                  <span className="text-xs font-medium text-neutral-800 dark:text-neutral-200 line-clamp-1">{icon.name}</span>
+                  <span className="text-[10px] text-neutral-400 dark:text-neutral-500 mt-0.5">{icon.category}</span>
                 </button>
               ))}
               {filteredIcons.length === 0 && (
-                <div className="col-span-full py-12 text-center text-neutral-400 text-xs">
+                <div className="col-span-full py-12 text-center text-neutral-400 dark:text-neutral-500 text-xs">
                   <p>Nenhum ícone local encontrado para a busca "{searchQuery}"</p>
                   <button
                     onClick={() => {
@@ -586,7 +593,7 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
                       setCloudQuery(searchQuery);
                       searchIconifyApi(searchQuery);
                     }}
-                    className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold cursor-pointer"
+                    className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-lg text-xs font-semibold cursor-pointer"
                   >
                     <Globe className="w-3.5 h-3.5" />
                     <span>Buscar "{searchQuery}" na Nuvem (API 200.000+)</span>
@@ -599,16 +606,16 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
           {activeTab === 'cloud' && (
             <div>
               {isSearchingCloud && (
-                <div className="py-16 text-center text-neutral-500 text-xs flex flex-col items-center justify-center gap-2">
-                  <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+                <div className="py-16 text-center text-neutral-500 dark:text-neutral-400 text-xs flex flex-col items-center justify-center gap-2">
+                  <Loader2 className="w-6 h-6 animate-spin text-blue-600 dark:text-blue-400" />
                   <span>Consultando API de ícones vetoriais...</span>
                 </div>
               )}
 
               {cloudSearchError && !isSearchingCloud && (
-                <div className="py-12 text-center text-neutral-400 text-xs max-w-md mx-auto">
-                  <p className="text-neutral-600 mb-2">{cloudSearchError}</p>
-                  <p className="text-[11px] text-neutral-400">
+                <div className="py-12 text-center text-neutral-400 dark:text-neutral-500 text-xs max-w-md mx-auto">
+                  <p className="text-neutral-600 dark:text-neutral-300 mb-2">{cloudSearchError}</p>
+                  <p className="text-[11px] text-neutral-400 dark:text-neutral-500">
                     A API suporta mais de 200.000 ícones de coleções abertas como Material Symbols, Lucide, FontAwesome e Tabler.
                   </p>
                 </div>
@@ -626,12 +633,12 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
                         key={iconName}
                         disabled={isLoadingThis}
                         onClick={() => handleSelectCloudIcon(iconName)}
-                        className="group p-3 border border-neutral-200 hover:border-blue-600 rounded-xl hover:shadow-xs transition-all flex flex-col items-center justify-center bg-white hover:bg-blue-50/30 text-center cursor-pointer relative"
+                        className="group p-3 border border-neutral-200 dark:border-neutral-800 hover:border-blue-600 dark:hover:border-blue-500 rounded-xl hover:shadow-xs transition-all flex flex-col items-center justify-center bg-white dark:bg-neutral-800/50 hover:bg-blue-50/30 dark:hover:bg-blue-950/30 text-center cursor-pointer relative"
                         title={`Coleção: ${collectionName} | Nome: ${displayName}`}
                       >
-                        <div className="w-10 h-10 flex items-center justify-center text-neutral-900 group-hover:scale-110 transition-transform mb-2">
+                        <div className="w-10 h-10 flex items-center justify-center text-neutral-900 dark:text-neutral-100 group-hover:scale-110 transition-transform mb-2">
                           {isLoadingThis ? (
-                            <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+                            <Loader2 className="w-5 h-5 animate-spin text-blue-600 dark:text-blue-400" />
                           ) : iconName.startsWith('local:') ? (
                             (() => {
                               const localId = iconName.replace('local:', '');
@@ -640,18 +647,18 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
                                 return (
                                   <svg
                                     viewBox={localIcon.viewBox || '0 0 24 24'}
-                                    className="w-7 h-7 fill-neutral-900"
+                                    className="w-7 h-7 fill-neutral-900 dark:fill-neutral-100"
                                     dangerouslySetInnerHTML={{ __html: localIcon.svgPath }}
                                   />
                                 );
                               }
-                              return <Sparkles className="w-6 h-6 text-neutral-800" />;
+                              return <Sparkles className="w-6 h-6 text-neutral-800 dark:text-neutral-200" />;
                             })()
                           ) : (
                             <img
                               src={`/api/iconify/${iconName}.svg?color=%23000000`}
                               alt={displayName}
-                              className="w-8 h-8 object-contain"
+                              className="w-8 h-8 object-contain dark:invert"
                               loading="lazy"
                               onError={(e) => {
                                 const target = e.currentTarget;
@@ -665,8 +672,8 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
                             />
                           )}
                         </div>
-                        <span className="text-xs font-medium text-neutral-800 line-clamp-1">{displayName}</span>
-                        <span className="text-[9px] font-mono text-neutral-400 mt-0.5">{collectionName}</span>
+                        <span className="text-xs font-medium text-neutral-800 dark:text-neutral-200 line-clamp-1">{displayName}</span>
+                        <span className="text-[9px] font-mono text-neutral-400 dark:text-neutral-500 mt-0.5">{collectionName}</span>
                       </button>
                     );
                   })}
@@ -678,13 +685,13 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
           {activeTab === 'borders' && (
             <div className="space-y-4">
               {/* Border Category & Info Header */}
-              <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+              <div className="p-3 bg-neutral-50 dark:bg-neutral-950/60 rounded-xl border border-neutral-200 dark:border-neutral-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
                 <div>
-                  <h4 className="font-bold text-xs text-neutral-900 flex items-center gap-1.5">
-                    <Square className="w-3.5 h-3.5 text-blue-600" />
+                  <h4 className="font-bold text-xs text-neutral-900 dark:text-neutral-100 flex items-center gap-1.5">
+                    <Square className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                     <span>Molduras & Bordas Vetoriais ({BORDER_PRESETS.length} Estilos)</span>
                   </h4>
-                  <p className="text-[11px] text-neutral-500">
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
                     Adaptáveis à proporção milimétrica da etiqueta, sem distorção e com alta nitidez térmica
                   </p>
                 </div>
@@ -698,8 +705,8 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
                         onClick={() => setBorderCategory(bCat)}
                         className={`px-2 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                           borderCategory === bCat
-                            ? 'bg-neutral-900 text-white font-medium shadow-xs'
-                            : 'bg-white text-neutral-600 hover:text-neutral-900 border border-neutral-200'
+                            ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 font-medium shadow-xs'
+                            : 'bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 border border-neutral-200 dark:border-neutral-700'
                         }`}
                       >
                         {bCat}
@@ -714,34 +721,34 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
                 {BORDER_PRESETS.filter((b) => {
                   if (borderCategory === 'Todos') return true;
                   if (borderCategory === 'Clássicas') {
-                    return ['solid', 'double'].includes(b.style) || b.id.includes('heavy');
+                    return ['solid', 'double', 'corner-brackets', 'bar-frame'].includes(b.style) || b.id.includes('heavy');
                   }
                   if (borderCategory === 'Artesanais & Moda') {
-                    return ['stitch', 'scalloped', 'floral', 'vintage'].includes(b.style);
+                    return ['stitch', 'scalloped', 'floral', 'vintage', 'art-deco', 'diamond-chain'].includes(b.style);
                   }
                   if (borderCategory === 'Promoções & Cupons') {
-                    return ['dashed', 'ticket'].includes(b.style) || b.id.includes('coupon');
+                    return ['dashed', 'ticket', 'coupon', 'receipt-tear'].includes(b.style) || b.id.includes('coupon');
                   }
                   if (borderCategory === 'Segurança & Logística') {
-                    return ['sawtooth', 'industrial', 'certificate', 'postage', 'dotted'].includes(b.style);
+                    return ['sawtooth', 'industrial', 'certificate', 'postage', 'dotted', 'hazard', 'bar-frame', 'corner-brackets'].includes(b.style);
                   }
                   return true;
                 }).map((b) => (
                   <button
                     key={b.id}
                     onClick={() => handleSelectBorder(b)}
-                    className="group p-4 border border-neutral-200 hover:border-neutral-900 rounded-xl hover:shadow-xs transition-all bg-white hover:bg-neutral-50/50 text-left flex flex-col cursor-pointer"
+                    className="group p-4 border border-neutral-200 dark:border-neutral-800 hover:border-neutral-900 dark:hover:border-neutral-400 rounded-xl hover:shadow-xs transition-all bg-white dark:bg-neutral-800/50 hover:bg-neutral-50/50 dark:hover:bg-neutral-800 text-left flex flex-col cursor-pointer"
                   >
-                    <div className="h-24 w-full rounded border border-neutral-100 bg-neutral-50/80 flex items-center justify-center p-2.5 mb-3 group-hover:bg-neutral-100/50 transition-colors">
+                    <div className="h-24 w-full rounded border border-neutral-200 dark:border-neutral-700 bg-white flex items-center justify-center p-2.5 mb-3 transition-colors">
                       {renderBorderThumbnail(b.style)}
                     </div>
-                    <span className="text-xs font-semibold text-neutral-900 flex items-center justify-between">
-                      <span>{b.name}</span>
-                      <span className="text-[9px] font-mono uppercase text-neutral-400 bg-neutral-100 px-1.5 py-0.2 rounded">
+                    <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 flex items-center justify-between gap-1">
+                      <span className="truncate">{b.name}</span>
+                      <span className="text-[9px] font-mono uppercase text-neutral-500 dark:text-neutral-400 bg-neutral-100 dark:bg-neutral-800 px-1.5 py-0.2 rounded shrink-0">
                         {b.style}
                       </span>
                     </span>
-                    <p className="text-[11px] text-neutral-500 mt-1 line-clamp-2 leading-relaxed">{b.description}</p>
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1 line-clamp-2 leading-relaxed">{b.description}</p>
                   </button>
                 ))}
               </div>
@@ -750,13 +757,13 @@ export const ElementLibraryModal: React.FC<ElementLibraryModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-3 bg-neutral-50 border-t border-neutral-200 text-xs text-neutral-500">
+        <div className="flex items-center justify-between px-6 py-3 bg-neutral-50 dark:bg-neutral-950/60 border-t border-neutral-200 dark:border-neutral-800 text-xs text-neutral-500 dark:text-neutral-400">
           <span>
             {activeTab === 'cloud'
               ? 'Ícones vetoriais em alta definição carregados via API Iconify'
               : 'Clique em qualquer item para aplicar diretamente no seu design'}
           </span>
-          <button onClick={onClose} className="hover:text-neutral-900 font-medium cursor-pointer">
+          <button onClick={onClose} className="hover:text-neutral-900 dark:hover:text-neutral-100 font-medium cursor-pointer">
             Fechar
           </button>
         </div>

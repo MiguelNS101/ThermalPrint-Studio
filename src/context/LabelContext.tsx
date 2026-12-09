@@ -19,6 +19,7 @@ import {
   colorToGrayscale,
   colorToHighContrast,
   invertColor,
+  processThermalImage,
 } from '../utils/thermalDither';
 
 const STORAGE_KEY_PROJECTS = 'thermal_studio_saved_projects_v2';
@@ -84,9 +85,10 @@ interface LabelContextType {
   // History Undo/Redo
   undo: () => void;
   redo: () => void;
+  pushCurrentHistory: () => void;
 
   // Project persistence
-  saveProjectToHistory: (thumbnailDataUrl?: string) => void;
+  saveProjectToHistory: (thumbnailDataUrl?: string, customName?: string) => void;
   loadProjectFromHistory: (projectId: string) => void;
   deleteProjectFromHistory: (projectId: string) => void;
   duplicateProjectFromHistory: (projectId: string) => void;
@@ -206,6 +208,10 @@ export const LabelProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setUndoStack((prev) => [...prev.slice(-25), JSON.parse(JSON.stringify(currentProj))]);
     setRedoStack([]);
   }, []);
+
+  const pushCurrentHistory = useCallback(() => {
+    pushHistory(project);
+  }, [project, pushHistory]);
 
   // Undo
   const undo = useCallback(() => {
@@ -466,12 +472,13 @@ export const LabelProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       if (!source) return;
       pushHistory(project);
 
+      const maxZ = project.elements.reduce((max, el) => Math.max(max, el.zIndex || 0), 0);
       const clone: CanvasElement = {
         ...JSON.parse(JSON.stringify(source)),
-        id: 'el_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-        x: Math.min(project.widthMm - source.width, source.x + 2),
-        y: Math.min(project.heightMm - source.height, source.y + 2),
-        zIndex: (source.zIndex || 0) + 1,
+        id: 'el_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+        x: Math.max(0, Math.min(Math.max(0, project.widthMm - source.width), source.x + 2)),
+        y: Math.max(0, Math.min(Math.max(0, project.heightMm - source.height), source.y + 2)),
+        zIndex: maxZ + 1,
       };
 
       setProject((prev) => ({
@@ -484,55 +491,70 @@ export const LabelProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     [project, pushHistory]
   );
 
-  // Layer Arrangement
+  // Layer Arrangement (immutable with normalized zIndex to avoid collisions)
   const bringToFront = useCallback(
     (id: string) => {
+      pushHistory(project);
       setProject((prev) => {
-        const maxZ = prev.elements.reduce((max, el) => Math.max(max, el.zIndex || 0), 0);
+        const sorted = [...prev.elements].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+        const idx = sorted.findIndex((el) => el.id === id);
+        if (idx === -1 || idx === sorted.length - 1) return prev;
+        const [target] = sorted.splice(idx, 1);
+        sorted.push(target);
         return {
           ...prev,
-          elements: prev.elements.map((el) => (el.id === id ? { ...el, zIndex: maxZ + 1 } : el)),
+          updatedAt: Date.now(),
+          elements: sorted.map((el, i) => ({ ...el, zIndex: i })),
         };
       });
     },
-    []
+    [project, pushHistory]
   );
 
   const sendToBack = useCallback(
     (id: string) => {
+      pushHistory(project);
       setProject((prev) => {
-        const minZ = prev.elements.reduce((min, el) => Math.min(min, el.zIndex || 0), 0);
+        const sorted = [...prev.elements].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+        const idx = sorted.findIndex((el) => el.id === id);
+        if (idx === -1 || idx === 0) return prev;
+        const [target] = sorted.splice(idx, 1);
+        sorted.unshift(target);
         return {
           ...prev,
-          elements: prev.elements.map((el) => (el.id === id ? { ...el, zIndex: Math.max(0, minZ - 1) } : el)),
+          updatedAt: Date.now(),
+          elements: sorted.map((el, i) => ({ ...el, zIndex: i })),
         };
       });
     },
-    []
+    [project, pushHistory]
   );
 
-  const moveLayer = useCallback((id: string, direction: 'up' | 'down') => {
-    setProject((prev) => {
-      const sorted = [...prev.elements].sort((a, b) => a.zIndex - b.zIndex);
-      const index = sorted.findIndex((el) => el.id === id);
-      if (index === -1) return prev;
+  const moveLayer = useCallback(
+    (id: string, direction: 'up' | 'down') => {
+      pushHistory(project);
+      setProject((prev) => {
+        const sorted = [...prev.elements].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+        const index = sorted.findIndex((el) => el.id === id);
+        if (index === -1) return prev;
 
-      if (direction === 'up' && index < sorted.length - 1) {
-        const temp = sorted[index].zIndex;
-        sorted[index].zIndex = sorted[index + 1].zIndex;
-        sorted[index + 1].zIndex = temp;
-      } else if (direction === 'down' && index > 0) {
-        const temp = sorted[index].zIndex;
-        sorted[index].zIndex = sorted[index - 1].zIndex;
-        sorted[index - 1].zIndex = temp;
-      }
+        const targetIndex = direction === 'up' ? index + 1 : index - 1;
+        if (targetIndex < 0 || targetIndex >= sorted.length) return prev;
 
-      return {
-        ...prev,
-        elements: [...sorted],
-      };
-    });
-  }, []);
+        const next = [...sorted];
+        const temp = next[index];
+        next[index] = next[targetIndex];
+        next[targetIndex] = temp;
+
+        return {
+          ...prev,
+          updatedAt: Date.now(),
+          elements: next.map((el, i) => ({ ...el, zIndex: i })),
+        };
+      });
+    },
+    [project, pushHistory]
+  );
 
   const toggleElementVisibility = useCallback((id: string) => {
     setProject((prev) => ({
@@ -581,10 +603,9 @@ export const LabelProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     ) => {
       pushHistory(project);
 
-      const oldW = project.widthMm;
-      const oldH = project.heightMm;
-
       setProject((prev) => {
+        const oldW = Math.max(1, prev.widthMm);
+        const oldH = Math.max(1, prev.heightMm);
         const scaleX = newWidthMm / oldW;
         const scaleY = newHeightMm / oldH;
         const uniformScale = Math.min(scaleX, scaleY);
@@ -686,6 +707,7 @@ export const LabelProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const alignSelectedElement = useCallback(
     (alignment: 'center-h' | 'center-v' | 'left' | 'right' | 'top' | 'bottom') => {
       if (!selectedElementId) return;
+      pushHistory(project);
       setProject((prev) => {
         const el = prev.elements.find((e) => e.id === selectedElementId);
         if (!el) return prev;
@@ -723,7 +745,7 @@ export const LabelProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         };
       });
     },
-    [selectedElementId]
+    [selectedElementId, project, pushHistory]
   );
 
   // Smart Auto-Arrange (Cleans up and distributes elements optimally)
@@ -952,38 +974,96 @@ export const LabelProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           updatedAt: Date.now(),
         };
       });
+
+      // Reprocess raster image bitmaps asynchronously so global filters visually apply to images
+      const imagesToReprocess = project.elements.filter((el): el is ImageElement => el.type === 'image');
+      imagesToReprocess.forEach((imgEl) => {
+        const baseSrc = imgEl.originalSrc || imgEl.src;
+        if (!baseSrc) return;
+
+        let nextDither = imgEl.ditherMode;
+        let nextInvert = imgEl.invert;
+        let nextContrast = imgEl.contrast;
+        let nextThreshold = imgEl.thresholdVal;
+
+        if (mode === 'pure-black') {
+          nextDither = 'threshold';
+          nextContrast = 25;
+          nextThreshold = 128;
+        } else if (mode === 'grayscale') {
+          nextDither = 'floyd-steinberg';
+        } else if (mode === 'high-contrast') {
+          nextDither = 'threshold';
+          nextContrast = 50;
+          nextThreshold = 140;
+        } else if (mode === 'invert') {
+          nextInvert = !nextInvert;
+        } else if (mode === 'threshold') {
+          nextDither = 'threshold';
+          nextThreshold = thresholdVal;
+        }
+
+        processThermalImage(baseSrc, {
+          ditherMode: nextDither,
+          thresholdVal: nextThreshold,
+          invert: nextInvert,
+          removeBg: imgEl.removeBg,
+          brightness: imgEl.brightness,
+          contrast: nextContrast,
+        })
+          .then((processedUrl) => {
+            setProject((prev) => ({
+              ...prev,
+              elements: prev.elements.map((e) =>
+                e.id === imgEl.id && e.type === 'image' ? { ...e, src: processedUrl } : e
+              ),
+            }));
+          })
+          .catch((err) => {
+            console.warn('Failed to reprocess raster image during global color adjustment:', err);
+          });
+      });
     },
     [project, pushHistory]
   );
 
-  const setProjectBgColor = useCallback((color: string) => {
-    setProject((prev) => ({ ...prev, bgColor: color, updatedAt: Date.now() }));
-  }, []);
+  const setProjectBgColor = useCallback(
+    (color: string) => {
+      pushHistory(project);
+      setProject((prev) => ({ ...prev, bgColor: color, updatedAt: Date.now() }));
+    },
+    [project, pushHistory]
+  );
 
   const setProjectName = useCallback((name: string) => {
     setProject((prev) => ({ ...prev, name, updatedAt: Date.now() }));
   }, []);
 
   // Save Project to Saved Projects History in localStorage
-  const saveProjectToHistory = useCallback((thumbnailDataUrl?: string) => {
-    const updatedProject: LabelProject = {
-      ...project,
-      updatedAt: Date.now(),
-      previewThumbnail: thumbnailDataUrl || project.previewThumbnail || '',
-    };
+  const saveProjectToHistory = useCallback(
+    (thumbnailDataUrl?: string, customName?: string) => {
+      const resolvedName = customName && customName.trim() ? customName.trim() : project.name;
+      const updatedProject: LabelProject = {
+        ...project,
+        name: resolvedName,
+        updatedAt: Date.now(),
+        previewThumbnail: thumbnailDataUrl || project.previewThumbnail || '',
+      };
 
-    setProject(updatedProject);
+      setProject(updatedProject);
 
-    setSavedProjects((prev) => {
-      const existingIdx = prev.findIndex((p) => p.id === updatedProject.id);
-      if (existingIdx >= 0) {
-        const next = [...prev];
-        next[existingIdx] = updatedProject;
-        return next;
-      }
-      return [updatedProject, ...prev];
-    });
-  }, [project]);
+      setSavedProjects((prev) => {
+        const existingIdx = prev.findIndex((p) => p.id === updatedProject.id);
+        if (existingIdx >= 0) {
+          const next = [...prev];
+          next[existingIdx] = updatedProject;
+          return next;
+        }
+        return [updatedProject, ...prev];
+      });
+    },
+    [project]
+  );
 
   // Load from History
   const loadProjectFromHistory = useCallback((projectId: string) => {
@@ -1149,6 +1229,7 @@ export const LabelProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         applyGlobalColorAdjustment,
         undo,
         redo,
+        pushCurrentHistory,
         saveProjectToHistory,
         loadProjectFromHistory,
         deleteProjectFromHistory,

@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { LabelProvider, useLabel } from './context/LabelContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { CanvasEditor } from './components/CanvasEditor';
 import { Header } from './components/Header';
 import { Toolbar } from './components/Toolbar';
@@ -24,6 +25,7 @@ function EditorWorkspace() {
   const {
     undo,
     redo,
+    pushCurrentHistory,
     selectedElementId,
     selectedElement,
     updateElement,
@@ -32,9 +34,12 @@ function EditorWorkspace() {
     setSelectedElementId,
   } = useLabel();
 
+  const lastNudgeRef = useRef<{ time: number; elementId: string | null }>({ time: 0, elementId: null });
+
   // Modal states
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
   const [imageModalTab, setImageModalTab] = useState<'upload' | 'svg'>('upload');
+  const [editingImageId, setEditingImageId] = useState<string | null>(null);
   const [isLibraryModalOpen, setIsLibraryModalOpen] = useState(false);
   const [libraryInitialTab, setLibraryInitialTab] = useState<'icons' | 'borders'>('icons');
   const [isFormatsModalOpen, setIsFormatsModalOpen] = useState(false);
@@ -43,8 +48,9 @@ function EditorWorkspace() {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [printModalTab, setPrintModalTab] = useState<'thermal' | 'batch-csv' | 'queue' | 'a4-sheet'>('thermal');
 
-  const handleOpenImageModal = (tab: 'upload' | 'svg' = 'upload') => {
+  const handleOpenImageModal = (tab: 'upload' | 'svg' = 'upload', editElementId: string | null = null) => {
     setImageModalTab(tab);
+    setEditingImageId(editElementId);
     setIsImageModalOpen(true);
   };
 
@@ -107,6 +113,15 @@ function EditorWorkspace() {
           if (e.key === 'ArrowUp') dy = -stepMm;
           if (e.key === 'ArrowDown') dy = stepMm;
 
+          const now = Date.now();
+          if (
+            lastNudgeRef.current.elementId !== selectedElementId ||
+            now - lastNudgeRef.current.time > 450
+          ) {
+            pushCurrentHistory();
+          }
+          lastNudgeRef.current = { time: now, elementId: selectedElementId };
+
           updateElement(selectedElementId, {
             x: Math.round((selectedElement.x + dx) * 100) / 100,
             y: Math.round((selectedElement.y + dy) * 100) / 100,
@@ -117,7 +132,7 @@ function EditorWorkspace() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo, selectedElementId, selectedElement, updateElement, zoom, removeElement, setSelectedElementId]);
+  }, [undo, redo, pushCurrentHistory, selectedElementId, selectedElement, updateElement, zoom, removeElement, setSelectedElementId]);
 
   const handleOpenLibrary = (tab: 'icons' | 'borders' = 'icons') => {
     setLibraryInitialTab(tab);
@@ -135,7 +150,7 @@ function EditorWorkspace() {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-neutral-100 font-sans text-neutral-900">
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-neutral-100 dark:bg-neutral-950 font-sans text-neutral-900 dark:text-neutral-100 transition-colors duration-150">
       {/* 1. Responsive Top Bar with Mobile Navigation Drawer */}
       <Header
         onOpenTemplates={() => setIsTemplatesModalOpen(true)}
@@ -163,8 +178,10 @@ function EditorWorkspace() {
 
         {/* Desktop Sidebar (hidden on mobile) */}
         <PropertiesPanel
-          onOpenImageSettings={() => handleOpenImageModal('upload')}
-          onOpenElementLibrary={() => handleOpenLibrary('icons')}
+          onOpenImageSettings={() =>
+            handleOpenImageModal('upload', selectedElement?.type === 'image' ? selectedElement.id : null)
+          }
+          onOpenElementLibrary={(tab) => handleOpenLibrary(tab || 'icons')}
           onOpenFormatSelector={() => setIsFormatsModalOpen(true)}
         />
       </main>
@@ -191,11 +208,11 @@ function EditorWorkspace() {
           onClose={() => setIsMobileSheetOpen(false)}
           onOpenImageSettings={() => {
             setIsMobileSheetOpen(false);
-            handleOpenImageModal('upload');
+            handleOpenImageModal('upload', selectedElement?.type === 'image' ? selectedElement.id : null);
           }}
-          onOpenElementLibrary={() => {
+          onOpenElementLibrary={(tab) => {
             setIsMobileSheetOpen(false);
-            handleOpenLibrary('icons');
+            handleOpenLibrary(tab || 'icons');
           }}
           onOpenFormatSelector={() => {
             setIsMobileSheetOpen(false);
@@ -208,8 +225,8 @@ function EditorWorkspace() {
       <MobileAddMenuModal
         isOpen={isMobileAddOpen}
         onClose={() => setIsMobileAddOpen(false)}
-        onOpenImageModal={() => handleOpenImageModal('upload')}
-        onOpenSvgModal={() => handleOpenImageModal('svg')}
+        onOpenImageModal={() => handleOpenImageModal('upload', null)}
+        onOpenSvgModal={() => handleOpenImageModal('svg', null)}
         onOpenElementLibrary={handleOpenLibrary}
         onOpenBulk={() => {
           setIsMobileAddOpen(false);
@@ -225,7 +242,11 @@ function EditorWorkspace() {
       <ImageImportModal
         isOpen={isImageModalOpen}
         initialTab={imageModalTab}
-        onClose={() => setIsImageModalOpen(false)}
+        editingElementId={editingImageId}
+        onClose={() => {
+          setIsImageModalOpen(false);
+          setEditingImageId(null);
+        }}
       />
 
       <ElementLibraryModal
@@ -260,9 +281,11 @@ function EditorWorkspace() {
 
 export default function App() {
   return (
-    <LabelProvider>
-      <EditorWorkspace />
-    </LabelProvider>
+    <ThemeProvider>
+      <LabelProvider>
+        <EditorWorkspace />
+      </LabelProvider>
+    </ThemeProvider>
   );
 }
 

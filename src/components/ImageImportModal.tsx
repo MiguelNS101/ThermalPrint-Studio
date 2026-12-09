@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useLabel } from '../context/LabelContext';
-import { DitherMode } from '../types/label';
+import { DitherMode, ImageElement } from '../types/label';
 import { processThermalImage } from '../utils/thermalDither';
+import { buildSafeSvgDataUrl, sanitizeSvgMarkup } from '../utils/labelRenderer';
 import {
   Upload,
   Sliders,
@@ -11,7 +12,6 @@ import {
   Eye,
   FileCode,
   Sparkles,
-  Palette,
   Image as ImageIcon,
 } from 'lucide-react';
 
@@ -19,6 +19,7 @@ interface ImageImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialTab?: 'upload' | 'svg';
+  editingElementId?: string | null;
 }
 
 const SAMPLE_SVGS = [
@@ -48,19 +49,13 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
   isOpen,
   onClose,
   initialTab = 'upload',
+  editingElementId = null,
 }) => {
-  const { addElement } = useLabel();
+  const { project, addElement, updateElement, pushCurrentHistory } = useLabel();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const svgFileInputRef = useRef<HTMLInputElement>(null);
 
   const [activeTab, setActiveTab] = useState<'upload' | 'svg'>(initialTab);
-
-  // Sync initial tab when opened
-  useEffect(() => {
-    if (isOpen) {
-      setActiveTab(initialTab);
-    }
-  }, [isOpen, initialTab]);
 
   // Image bitmap state
   const [rawImageSrc, setRawImageSrc] = useState<string>('');
@@ -81,9 +76,45 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
   const [contrast, setContrast] = useState<number>(20);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
 
+  // Sync initial tab and preload existing image element if editing
+  useEffect(() => {
+    if (!isOpen) return;
+    setActiveTab(initialTab);
+
+    if (editingElementId) {
+      const existing = project.elements.find(
+        (el): el is ImageElement => el.id === editingElementId && el.type === 'image'
+      );
+      if (existing) {
+        setRawImageSrc(existing.originalSrc || existing.src || '');
+        setProcessedSrc(existing.src || '');
+        setImageName(existing.name || 'imagem.png');
+        setDitherMode(existing.ditherMode || 'atkinson');
+        setThresholdVal(existing.thresholdVal ?? 128);
+        setInvert(Boolean(existing.invert));
+        setRemoveBg(Boolean(existing.removeBg));
+        setBrightness(existing.brightness ?? 0);
+        setContrast(existing.contrast ?? 15);
+        return;
+      }
+    }
+
+    // Fresh import state when opening without editingElementId
+    setRawImageSrc('');
+    setProcessedSrc('');
+    setImageName('logo.png');
+    setDitherMode('atkinson');
+    setThresholdVal(128);
+    setInvert(false);
+    setRemoveBg(true);
+    setBrightness(0);
+    setContrast(20);
+  }, [isOpen, initialTab, editingElementId]);
+
   // Handle local file selection
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     setImageName(file.name);
@@ -112,6 +143,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
   // Dedicated SVG file upload
   const handleSvgFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     setImageName(file.name);
@@ -156,8 +188,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
   const handleConfirmRaster = () => {
     if (!processedSrc && !rawImageSrc) return;
 
-    // Add raster image element to canvas
-    addElement('image', {
+    const imagePayload = {
       src: processedSrc || rawImageSrc,
       originalSrc: rawImageSrc,
       name: imageName,
@@ -167,7 +198,14 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
       removeBg,
       brightness,
       contrast,
-    });
+    };
+
+    if (editingElementId) {
+      pushCurrentHistory();
+      updateElement(editingElementId, imagePayload);
+    } else {
+      addElement('image', imagePayload);
+    }
 
     onClose();
     setRawImageSrc('');
@@ -175,13 +213,14 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
   };
 
   const handleConfirmSvg = () => {
-    if (!svgContent.trim()) return;
+    const cleaned = sanitizeSvgMarkup(svgContent);
+    if (!cleaned) return;
 
     // Add pure vector element to canvas
     addElement('icon', {
       iconId: imageName || 'vetor.svg',
       category: 'Vetor SVG',
-      svgContent: svgContent.trim(),
+      svgContent: cleaned,
       color: svgColor,
     });
 
@@ -191,18 +230,18 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-xs">
-      <div className="relative w-full max-w-2xl bg-white rounded-xl shadow-2xl border border-neutral-200 overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 dark:bg-black/75 backdrop-blur-xs">
+      <div className="relative w-full max-w-2xl bg-white dark:bg-neutral-900 rounded-xl shadow-2xl border border-neutral-200 dark:border-neutral-800 overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header with Segmented Tabs */}
-        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-neutral-200 bg-white">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900">
           <div className="flex items-center gap-3">
-            <div className="flex items-center p-0.5 bg-neutral-100 rounded-lg">
+            <div className="flex items-center p-0.5 bg-neutral-100 dark:bg-neutral-800 rounded-lg">
               <button
                 onClick={() => setActiveTab('upload')}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${
                   activeTab === 'upload'
-                    ? 'bg-white text-neutral-900 shadow-xs'
-                    : 'text-neutral-600 hover:text-neutral-900'
+                    ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100 shadow-xs'
+                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
                 }`}
               >
                 <ImageIcon className="w-3.5 h-3.5" />
@@ -212,13 +251,13 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                 onClick={() => setActiveTab('svg')}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${
                   activeTab === 'svg'
-                    ? 'bg-white text-blue-900 shadow-xs'
-                    : 'text-neutral-600 hover:text-neutral-900'
+                    ? 'bg-white dark:bg-neutral-700 text-blue-900 dark:text-blue-300 shadow-xs'
+                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
                 }`}
               >
-                <FileCode className="w-3.5 h-3.5 text-blue-600" />
+                <FileCode className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                 <span>Vetor SVG Puro</span>
-                <span className="text-[9px] bg-blue-100 text-blue-700 px-1 py-0.2 rounded font-mono">
+                <span className="text-[9px] bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 px-1 py-0.2 rounded font-mono">
                   Nítido
                 </span>
               </button>
@@ -226,7 +265,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-neutral-400 hover:text-neutral-700 rounded-lg hover:bg-neutral-100 transition-colors cursor-pointer"
+            className="p-1.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -240,7 +279,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
               {!rawImageSrc ? (
                 <div
                   onClick={() => fileInputRef.current?.click()}
-                  className="border-2 border-dashed border-neutral-300 hover:border-neutral-500 rounded-xl p-10 flex flex-col items-center justify-center cursor-pointer transition-colors bg-neutral-50 hover:bg-neutral-100/70"
+                  className="border-2 border-dashed border-neutral-300 dark:border-neutral-700 hover:border-neutral-500 dark:hover:border-neutral-500 rounded-xl p-10 flex flex-col items-center justify-center cursor-pointer transition-colors bg-neutral-50 dark:bg-neutral-950/50 hover:bg-neutral-100/70 dark:hover:bg-neutral-800/60"
                 >
                   <input
                     ref={fileInputRef}
@@ -249,13 +288,13 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                     onChange={handleFileChange}
                     className="hidden"
                   />
-                  <div className="w-12 h-12 rounded-full bg-white shadow-xs border border-neutral-200 flex items-center justify-center mb-3 text-neutral-700">
+                  <div className="w-12 h-12 rounded-full bg-white dark:bg-neutral-800 shadow-xs border border-neutral-200 dark:border-neutral-700 flex items-center justify-center mb-3 text-neutral-700 dark:text-neutral-200">
                     <Upload className="w-6 h-6" />
                   </div>
-                  <p className="text-sm font-semibold text-neutral-800 mb-1">
+                  <p className="text-sm font-semibold text-neutral-800 dark:text-neutral-100 mb-1">
                     Clique para selecionar foto, logotipo ou arquivo SVG
                   </p>
-                  <p className="text-xs text-neutral-500">
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
                     Suporta PNG, JPG, WebP e vetores SVG (detecção automática de vetor)
                   </p>
                 </div>
@@ -263,9 +302,9 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                 <div className="space-y-6">
                   {/* Dual Preview: Original vs Thermal Output */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="border border-neutral-200 rounded-lg p-3 bg-neutral-50 flex flex-col items-center">
-                      <span className="text-xs font-medium text-neutral-500 mb-2">Imagem Original</span>
-                      <div className="w-full h-40 flex items-center justify-center bg-white rounded border border-neutral-200 p-2 overflow-hidden">
+                    <div className="border border-neutral-200 dark:border-neutral-800 rounded-lg p-3 bg-neutral-50 dark:bg-neutral-950/60 flex flex-col items-center">
+                      <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-2">Imagem Original</span>
+                      <div className="w-full h-40 flex items-center justify-center bg-white rounded border border-neutral-200 dark:border-neutral-700 p-2 overflow-hidden">
                         <img
                           src={rawImageSrc}
                           alt="Original"
@@ -275,14 +314,14 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="border border-neutral-200 rounded-lg p-3 bg-neutral-50 flex flex-col items-center">
+                    <div className="border border-neutral-200 dark:border-neutral-800 rounded-lg p-3 bg-neutral-50 dark:bg-neutral-950/60 flex flex-col items-center">
                       <div className="flex items-center gap-1.5 mb-2">
-                        <Eye className="w-3.5 h-3.5 text-blue-600" />
-                        <span className="text-xs font-semibold text-neutral-800">
+                        <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
                           Resultado Térmico (Preto & Branco)
                         </span>
                       </div>
-                      <div className="w-full h-40 flex items-center justify-center bg-white rounded border border-neutral-200 p-2 overflow-hidden relative">
+                      <div className="w-full h-40 flex items-center justify-center bg-white rounded border border-neutral-200 dark:border-neutral-700 p-2 overflow-hidden relative">
                         {isProcessing && (
                           <div className="absolute inset-0 bg-white/70 flex items-center justify-center">
                             <RefreshCw className="w-5 h-5 animate-spin text-neutral-600" />
@@ -303,7 +342,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                   <div className="flex justify-end">
                     <button
                       onClick={() => fileInputRef.current?.click()}
-                      className="text-xs text-neutral-600 hover:text-neutral-900 underline flex items-center gap-1 cursor-pointer"
+                      className="text-xs text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 underline flex items-center gap-1 cursor-pointer"
                     >
                       <RefreshCw className="w-3 h-3" /> Escolher outra imagem
                     </button>
@@ -318,7 +357,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
 
                   {/* Dither Mode Selection */}
                   <div className="space-y-2">
-                    <label className="text-xs font-semibold text-neutral-800 flex items-center gap-1.5">
+                    <label className="text-xs font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-1.5">
                       <Sliders className="w-3.5 h-3.5" />
                       Algoritmo de Binarização Térmica
                     </label>
@@ -335,14 +374,14 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                           onClick={() => setDitherMode(mode.id as DitherMode)}
                           className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                             ditherMode === mode.id
-                              ? 'border-neutral-900 bg-neutral-900 text-white shadow-xs'
-                              : 'border-neutral-200 hover:border-neutral-300 bg-white text-neutral-800'
+                              ? 'border-neutral-900 dark:border-neutral-100 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 shadow-xs'
+                              : 'border-neutral-200 dark:border-neutral-700 hover:border-neutral-300 dark:hover:border-neutral-600 bg-white dark:bg-neutral-800/60 text-neutral-800 dark:text-neutral-200'
                           }`}
                         >
                           <span className="block text-xs font-semibold">{mode.label}</span>
                           <span
                             className={`block text-[10px] mt-0.5 ${
-                              ditherMode === mode.id ? 'text-neutral-300' : 'text-neutral-400'
+                              ditherMode === mode.id ? 'text-neutral-300 dark:text-neutral-600' : 'text-neutral-400 dark:text-neutral-500'
                             }`}
                           >
                             {mode.desc}
@@ -355,7 +394,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                   {/* Sliders */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
                     <div>
-                      <div className="flex justify-between text-xs text-neutral-700 mb-1">
+                      <div className="flex justify-between text-xs text-neutral-700 dark:text-neutral-300 mb-1">
                         <span>Limiar de Preto</span>
                         <span className="font-mono">{thresholdVal}</span>
                       </div>
@@ -365,12 +404,12 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                         max="254"
                         value={thresholdVal}
                         onChange={(e) => setThresholdVal(Number(e.target.value))}
-                        className="w-full accent-neutral-900 cursor-pointer"
+                        className="w-full accent-neutral-900 dark:accent-neutral-100 cursor-pointer"
                       />
                     </div>
 
                     <div>
-                      <div className="flex justify-between text-xs text-neutral-700 mb-1">
+                      <div className="flex justify-between text-xs text-neutral-700 dark:text-neutral-300 mb-1">
                         <span>Brilho</span>
                         <span className="font-mono">{brightness > 0 ? `+${brightness}` : brightness}</span>
                       </div>
@@ -380,12 +419,12 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                         max="100"
                         value={brightness}
                         onChange={(e) => setBrightness(Number(e.target.value))}
-                        className="w-full accent-neutral-900 cursor-pointer"
+                        className="w-full accent-neutral-900 dark:accent-neutral-100 cursor-pointer"
                       />
                     </div>
 
                     <div>
-                      <div className="flex justify-between text-xs text-neutral-700 mb-1">
+                      <div className="flex justify-between text-xs text-neutral-700 dark:text-neutral-300 mb-1">
                         <span>Contraste</span>
                         <span className="font-mono">{contrast > 0 ? `+${contrast}` : contrast}</span>
                       </div>
@@ -395,29 +434,29 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                         max="100"
                         value={contrast}
                         onChange={(e) => setContrast(Number(e.target.value))}
-                        className="w-full accent-neutral-900 cursor-pointer"
+                        className="w-full accent-neutral-900 dark:accent-neutral-100 cursor-pointer"
                       />
                     </div>
                   </div>
 
                   {/* Toggles */}
-                  <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-neutral-100">
-                    <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-neutral-700">
+                  <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+                    <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       <input
                         type="checkbox"
                         checked={removeBg}
                         onChange={(e) => setRemoveBg(e.target.checked)}
-                        className="rounded border-neutral-300 accent-neutral-900 w-4 h-4 cursor-pointer"
+                        className="rounded border-neutral-300 dark:border-neutral-600 accent-neutral-900 dark:accent-neutral-100 w-4 h-4 cursor-pointer"
                       />
                       <span>Remover fundo branco (Transparência)</span>
                     </label>
 
-                    <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-neutral-700">
+                    <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       <input
                         type="checkbox"
                         checked={invert}
                         onChange={(e) => setInvert(e.target.checked)}
-                        className="rounded border-neutral-300 accent-neutral-900 w-4 h-4 cursor-pointer"
+                        className="rounded border-neutral-300 dark:border-neutral-600 accent-neutral-900 dark:accent-neutral-100 w-4 h-4 cursor-pointer"
                       />
                       <span>Inverter cores (Negativo)</span>
                     </label>
@@ -431,11 +470,11 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
           {activeTab === 'svg' && (
             <div className="space-y-5">
               {/* Notice Banner */}
-              <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-start gap-2.5">
-                <Sparkles className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+              <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 rounded-xl text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2.5">
+                <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
                 <div>
                   <span className="font-semibold block">Suporte Completo a Vetores SVG</span>
-                  <span className="text-[11px] text-blue-800">
+                  <span className="text-[11px] text-blue-800 dark:text-blue-300/90">
                     O formato SVG é desenhado como vetor puro: bordas perfeitamente nítidas, sem serrilhados e sem perda de qualidade em qualquer resolução térmica (203 ou 300 DPI).
                   </span>
                 </div>
@@ -446,7 +485,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                 {/* Upload .svg file */}
                 <div
                   onClick={() => svgFileInputRef.current?.click()}
-                  className="border-2 border-dashed border-neutral-300 hover:border-blue-500 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer transition-colors bg-neutral-50 hover:bg-blue-50/40 text-center"
+                  className="border-2 border-dashed border-neutral-300 dark:border-neutral-700 hover:border-blue-500 dark:hover:border-blue-500 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer transition-colors bg-neutral-50 dark:bg-neutral-950/50 hover:bg-blue-50/40 dark:hover:bg-blue-950/30 text-center"
                 >
                   <input
                     ref={svgFileInputRef}
@@ -455,16 +494,16 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                     onChange={handleSvgFileChange}
                     className="hidden"
                   />
-                  <FileCode className="w-8 h-8 text-blue-600 mb-2" />
-                  <span className="text-xs font-semibold text-neutral-800">Carregar Arquivo .SVG</span>
-                  <span className="text-[10px] text-neutral-500 mt-0.5">
+                  <FileCode className="w-8 h-8 text-blue-600 dark:text-blue-400 mb-2" />
+                  <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">Carregar Arquivo .SVG</span>
+                  <span className="text-[10px] text-neutral-500 dark:text-neutral-400 mt-0.5">
                     Selecione um arquivo de vetor do seu computador ou celular
                   </span>
                 </div>
 
                 {/* Quick Presets */}
-                <div className="p-3 border border-neutral-200 rounded-xl bg-neutral-50 flex flex-col justify-between">
-                  <span className="text-xs font-semibold text-neutral-800 mb-2 block">
+                <div className="p-3 border border-neutral-200 dark:border-neutral-800 rounded-xl bg-neutral-50 dark:bg-neutral-950/50 flex flex-col justify-between">
+                  <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-200 mb-2 block">
                     Vetores Prontos de Exemplo
                   </span>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -476,7 +515,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                           setSvgContent(sample.svg);
                           setImageName(sample.name);
                         }}
-                        className="px-2 py-1.5 bg-white hover:bg-neutral-100 border border-neutral-200 rounded text-[11px] font-medium text-neutral-700 text-left truncate cursor-pointer transition-colors"
+                        className="px-2 py-1.5 bg-white dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 border border-neutral-200 dark:border-neutral-700 rounded text-[11px] font-medium text-neutral-700 dark:text-neutral-200 text-left truncate cursor-pointer transition-colors"
                       >
                         {sample.name}
                       </button>
@@ -488,14 +527,14 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
               {/* Raw SVG Code Textarea */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-neutral-800">
+                  <label className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
                     Código SVG (ou Cole aqui seu &lt;svg&gt;...&lt;/svg&gt;)
                   </label>
                   {svgContent && (
                     <button
                       type="button"
                       onClick={() => setSvgContent('')}
-                      className="text-[10px] text-red-600 hover:underline cursor-pointer"
+                      className="text-[10px] text-red-600 dark:text-red-400 hover:underline cursor-pointer"
                     >
                       Limpar
                     </button>
@@ -506,22 +545,22 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                   value={svgContent}
                   onChange={(e) => setSvgContent(e.target.value)}
                   placeholder="Cole aqui o código SVG copiado do Figma, Illustrator ou da internet (<svg ...>...</svg>)"
-                  className="w-full p-2.5 rounded-lg border border-neutral-300 font-mono text-xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-neutral-50/50"
+                  className="w-full p-2.5 rounded-lg border border-neutral-300 dark:border-neutral-700 font-mono text-xs text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-neutral-50/50 dark:bg-neutral-950/60"
                 />
               </div>
 
               {/* Live SVG Vector Preview & Color Picker */}
               {svgContent.trim() && (
-                <div className="border border-neutral-200 rounded-xl p-4 bg-white space-y-3">
+                <div className="border border-neutral-200 dark:border-neutral-800 rounded-xl p-4 bg-white dark:bg-neutral-800/40 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-neutral-800 flex items-center gap-1.5">
-                      <Eye className="w-3.5 h-3.5 text-blue-600" />
+                    <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-1.5">
+                      <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                       Visualização do Vetor SVG
                     </span>
 
                     {/* Vector Color Options */}
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-neutral-500">Cor do Vetor:</span>
+                      <span className="text-[11px] text-neutral-500 dark:text-neutral-400">Cor do Vetor:</span>
                       {[
                         { color: '#000000', label: 'Preto Puro' },
                         { color: '#1e40af', label: 'Azul' },
@@ -533,7 +572,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                           type="button"
                           onClick={() => setSvgColor(color)}
                           className={`w-5 h-5 rounded-full border-2 transition-transform cursor-pointer ${
-                            svgColor === color ? 'scale-125 border-neutral-900 ring-1 ring-neutral-900' : 'border-white shadow-xs'
+                            svgColor === color ? 'scale-125 border-neutral-900 dark:border-neutral-100 ring-1 ring-neutral-900 dark:ring-neutral-100' : 'border-white dark:border-neutral-700 shadow-xs'
                           }`}
                           style={{ backgroundColor: color }}
                           title={label}
@@ -542,16 +581,11 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="w-full h-36 bg-neutral-50 rounded-lg border border-neutral-200 p-4 flex items-center justify-center overflow-hidden">
-                    <div
-                      className="max-h-full max-w-full flex items-center justify-center"
-                      style={{ color: svgColor }}
-                      dangerouslySetInnerHTML={{
-                        __html: svgContent
-                          .replace(/width="[^"]*"/g, 'width="100%"')
-                          .replace(/height="[^"]*"/g, 'height="100%"')
-                          .replace(/fill="currentColor"/g, `fill="${svgColor}"`),
-                      }}
+                  <div className="w-full h-36 bg-white rounded-lg border border-neutral-200 dark:border-neutral-700 p-4 flex items-center justify-center overflow-hidden">
+                    <img
+                      src={buildSafeSvgDataUrl(svgContent, svgColor, 180, 180)}
+                      alt="Prévia do vetor SVG"
+                      className="max-h-full max-w-full object-contain"
                     />
                   </div>
                 </div>
@@ -561,10 +595,10 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-3 px-6 py-3.5 bg-neutral-50 border-t border-neutral-200">
+        <div className="flex items-center justify-end gap-3 px-6 py-3.5 bg-neutral-50 dark:bg-neutral-950/60 border-t border-neutral-200 dark:border-neutral-800">
           <button
             onClick={onClose}
-            className="px-4 py-2 text-xs font-medium text-neutral-700 hover:text-neutral-900 transition-colors cursor-pointer"
+            className="px-4 py-2 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors cursor-pointer"
           >
             Cancelar
           </button>
@@ -573,10 +607,10 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
             <button
               disabled={!rawImageSrc}
               onClick={handleConfirmRaster}
-              className="px-4 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-white dark:text-neutral-900 bg-neutral-900 dark:bg-neutral-100 hover:bg-neutral-800 dark:hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
             >
               <Check className="w-4 h-4" />
-              Adicionar Foto à Etiqueta
+              {editingElementId ? 'Aplicar Ajustes na Imagem' : 'Adicionar Foto à Etiqueta'}
             </button>
           ) : (
             <button

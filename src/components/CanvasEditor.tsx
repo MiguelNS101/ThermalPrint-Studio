@@ -18,7 +18,8 @@ import { getCachedSvg } from '../utils/labelRenderer';
 import { RulerOverlay } from './RulerOverlay';
 import { Flame, Maximize2 } from 'lucide-react';
 
-// Preload image elements cache
+// Preload image elements cache (bounded)
+const MAX_IMG_BITMAP_CACHE = 200;
 const imageBitmapCache = new Map<string, HTMLImageElement>();
 function getImageBitmap(src: string): Promise<HTMLImageElement | null> {
   if (!src) return Promise.resolve(null);
@@ -29,6 +30,10 @@ function getImageBitmap(src: string): Promise<HTMLImageElement | null> {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
+      if (imageBitmapCache.size >= MAX_IMG_BITMAP_CACHE) {
+        const oldest = imageBitmapCache.keys().next().value;
+        if (oldest !== undefined) imageBitmapCache.delete(oldest);
+      }
       imageBitmapCache.set(src, img);
       resolve(img);
     };
@@ -71,8 +76,10 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
     selectedElement,
     setSelectedElementId,
     updateElement,
+    pushCurrentHistory,
     zoom,
     setZoom,
+    dpi,
     gridSnap,
     showGuides,
     snapToGrid,
@@ -85,6 +92,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const hasPushedDragHistoryRef = useRef<boolean>(false);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [smartGuides, setSmartGuides] = useState<SmartAlignmentGuide[]>([]);
   const [cursorMm, setCursorMm] = useState<{ x: number; y: number } | null>(null);
@@ -164,9 +172,15 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
     [pxPerMm]
   );
 
-  // Render elements onto Canvas
+  // Render elements onto an offscreen canvas with cancellation check to avoid async race conditions
   const drawLabel = useCallback(
-    async (ctx: CanvasRenderingContext2D, widthPx: number, heightPx: number, scaleFactor: number) => {
+    async (
+      ctx: CanvasRenderingContext2D,
+      widthPx: number,
+      heightPx: number,
+      scaleFactor: number,
+      isCancelled: () => boolean
+    ) => {
       ctx.clearRect(0, 0, widthPx, heightPx);
 
       // 1. Draw Paper Background & Shape clipping
@@ -258,6 +272,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
               if (w > 0 && h > 0) {
                 try {
                   const img = await getImageBitmap(imgEl.src);
+                  if (isCancelled()) return;
                   if (img && img.complete && img.naturalWidth > 0) {
                     // Thermal images: crisp rendering without blurry interpolation
                     ctx.imageSmoothingEnabled = false;
@@ -316,6 +331,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
                   qrEl.bgColor,
                   Math.max(160, Math.round(w * 2))
                 );
+                if (isCancelled()) return;
                 if (qrCanvas) {
                   ctx.imageSmoothingEnabled = false;
                   ctx.drawImage(qrCanvas, x, y, w, h);
@@ -333,6 +349,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
               const iconEl = el as IconElement;
               try {
                 const img = await getCachedSvg(iconEl.svgContent, iconEl.color || '#000000', w, h);
+                if (isCancelled()) return;
                 if (img && img.complete && img.naturalWidth > 0) {
                   ctx.drawImage(img, x, y, w, h);
                 } else {
@@ -368,9 +385,9 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
               ctx.stroke();
             } else if (shapeEl.shapeType === 'circle') {
               ctx.beginPath();
-              ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
+              ctx.ellipse(cx, cy, Math.max(0.1, w / 2), Math.max(0.1, h / 2), 0, 0, Math.PI * 2);
               ctx.fill();
-              ctx.stroke();
+              if (shapeEl.strokeWidth > 0) ctx.stroke();
             } else {
               ctx.fillRect(x, y, w, h);
               if (shapeEl.strokeWidth > 0) ctx.strokeRect(x, y, w, h);
@@ -385,11 +402,13 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
 
       ctx.restore(); // Restore outer clip
 
+      if (isCancelled()) return;
+
       // Apply real thermal printer simulation (Floyd-Steinberg dithering) if enabled
-      if (realThermalPreview && canvasRef.current) {
+      if (realThermalPreview) {
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        applyFloydSteinbergToCanvas(ctx, canvasRef.current.width, canvasRef.current.height, 128);
+        applyFloydSteinbergToCanvas(ctx, ctx.canvas.width, ctx.canvas.height, 128);
         ctx.restore();
       }
 
@@ -553,26 +572,48 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
     [project, selectedElement, zoom, showGuides, smartGuides, showGrid, gridSizeMm, realThermalPreview]
   );
 
-  // Redraw canvas whenever dependencies update
+  // Redraw canvas using offscreen buffer + cancellation flag so rapid updates never overlap or flicker
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    let cancelled = false;
 
-    // Set real canvas resolution based on devicePixelRatio for retina crispness
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = canvasWidthPx * dpr;
-    canvas.height = canvasHeightPx * dpr;
-    canvas.style.width = `${canvasWidthPx}px`;
-    canvas.style.height = `${canvasHeightPx}px`;
+    const pixelW = Math.max(1, Math.round(canvasWidthPx * dpr));
+    const pixelH = Math.max(1, Math.round(canvasHeightPx * dpr));
 
-    ctx.scale(dpr, dpr);
-    drawLabel(ctx, canvasWidthPx, canvasHeightPx, pxPerMm);
+    const offscreen = document.createElement('canvas');
+    offscreen.width = pixelW;
+    offscreen.height = pixelH;
+    const offCtx = offscreen.getContext('2d');
+    if (!offCtx) return;
+    offCtx.scale(dpr, dpr);
 
-    if (onCanvasReady) {
-      onCanvasReady(canvas);
-    }
+    drawLabel(offCtx, canvasWidthPx, canvasHeightPx, pxPerMm, () => cancelled).then(() => {
+      if (cancelled) return;
+      const target = canvasRef.current;
+      if (!target) return;
+      if (target.width !== pixelW || target.height !== pixelH) {
+        target.width = pixelW;
+        target.height = pixelH;
+      }
+      target.style.width = `${canvasWidthPx}px`;
+      target.style.height = `${canvasHeightPx}px`;
+
+      const targetCtx = target.getContext('2d');
+      if (!targetCtx) return;
+      targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+      targetCtx.clearRect(0, 0, pixelW, pixelH);
+      targetCtx.drawImage(offscreen, 0, 0);
+
+      if (onCanvasReady) {
+        onCanvasReady(target);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [canvasWidthPx, canvasHeightPx, pxPerMm, drawLabel, onCanvasReady]);
 
   // Pointer Down (Drag, Resize, Rotate, Select + Multi-touch Tracking)
@@ -587,6 +628,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
       const initialDist = Math.hypot(p2.clientX - p1.clientX, p2.clientY - p1.clientY);
       const initialAngle = (Math.atan2(p2.clientY - p1.clientY, p2.clientX - p1.clientX) * 180) / Math.PI;
 
+      hasPushedDragHistoryRef.current = false;
       gestureRef.current = {
         initialDist,
         initialAngle,
@@ -641,6 +683,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
       // Check rotation handle (top stalk)
       const rotHandleDist = Math.hypot(testX - elCx, testY - (elY - 18 / pxPerMm));
       if (rotHandleDist <= handleThresholdMm) {
+        hasPushedDragHistoryRef.current = false;
         setDragState({
           type: 'rotate',
           elementId: selectedElement.id,
@@ -710,6 +753,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
     if (hitElement) {
       setSelectedElementId(hitElement.id);
       if (!hitElement.locked) {
+        hasPushedDragHistoryRef.current = false;
         setDragState({
           type: 'move',
           elementId: hitElement.id,
@@ -737,6 +781,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
     startY: number,
     e: React.PointerEvent<HTMLCanvasElement>
   ) => {
+    hasPushedDragHistoryRef.current = false;
     setDragState({
       type,
       elementId: el.id,
@@ -768,10 +813,11 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
       const currAngle = (Math.atan2(p2.clientY - p1.clientY, p2.clientX - p1.clientX) * 180) / Math.PI;
 
       // 1. Pinch-to-zoom
+      let currentTargetZoom = zoom;
       if (gestureRef.current.initialDist > 10) {
         const ratio = currDist / gestureRef.current.initialDist;
-        const targetZoom = Math.min(2.5, Math.max(0.4, Math.round(gestureRef.current.initialZoom * ratio * 20) / 20));
-        setZoom(targetZoom);
+        currentTargetZoom = Math.min(2.5, Math.max(0.4, Math.round(gestureRef.current.initialZoom * ratio * 20) / 20));
+        setZoom(currentTargetZoom);
       }
 
       // 2. Multi-finger rotate element (if an unlocked element is selected)
@@ -791,10 +837,15 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
           }
         }
 
+        if (!hasPushedDragHistoryRef.current) {
+          pushCurrentHistory();
+          hasPushedDragHistoryRef.current = true;
+        }
+
         updateElement(gestureRef.current.elementId, { rotation: nextRot });
-        setGestureNotice(`Zoom: ${Math.round(zoom * 100)}% · Rotação: ${nextRot}°`);
+        setGestureNotice(`Zoom: ${Math.round(currentTargetZoom * 100)}% · Rotação: ${nextRot}°`);
       } else {
-        setGestureNotice(`Zoom: ${Math.round(zoom * 100)}%`);
+        setGestureNotice(`Zoom: ${Math.round(currentTargetZoom * 100)}%`);
       }
       return;
     }
@@ -807,6 +858,12 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
     const deltaX = currMmX - dragState.startX;
     const deltaY = currMmY - dragState.startY;
 
+    // Push undo snapshot once per drag/resize/rotate gesture (not on plain click)
+    if (!hasPushedDragHistoryRef.current && (Math.abs(deltaX) > 0.05 || Math.abs(deltaY) > 0.05)) {
+      pushCurrentHistory();
+      hasPushedDragHistoryRef.current = true;
+    }
+
     if (dragState.type === 'move') {
       let nextX = dragState.initialElX + deltaX;
       let nextY = dragState.initialElY + deltaY;
@@ -818,60 +875,46 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
         nextY = Math.round(nextY / step) * step;
       }
 
-      // 2. Magnetic snap to center & margins
+      // 2. Deterministic best-candidate Smart Alignment Guides per axis (X and Y)
       const elW = dragState.initialElW;
       const elH = dragState.initialElH;
-      const elMidX = nextX + elW / 2;
-      const elMidY = nextY + elH / 2;
       const labelMidX = project.widthMm / 2;
       const labelMidY = project.heightMm / 2;
-      // 2. Dynamic Smart Alignment Guides (Canvas Center & Other Objects)
       const guides: SmartAlignmentGuide[] = [];
       const snapDist = 1.2; // mm snap threshold
 
       if (showGuides || gridSnap || snapToGrid) {
+        let bestX: { dist: number; value: number; guide: SmartAlignmentGuide } | null = null;
+        let bestY: { dist: number; value: number; guide: SmartAlignmentGuide } | null = null;
+
+        const considerX = (targetX: number, guide: SmartAlignmentGuide) => {
+          const dist = Math.abs(nextX - targetX);
+          if (dist < snapDist && (!bestX || dist < bestX.dist)) {
+            bestX = { dist, value: targetX, guide };
+          }
+        };
+
+        const considerY = (targetY: number, guide: SmartAlignmentGuide) => {
+          const dist = Math.abs(nextY - targetY);
+          if (dist < snapDist && (!bestY || dist < bestY.dist)) {
+            bestY = { dist, value: targetY, guide };
+          }
+        };
+
         // A. Canvas Center X & Y
-        if (Math.abs(elMidX - labelMidX) < snapDist) {
-          nextX = labelMidX - elW / 2;
-          guides.push({ type: 'x', pos: labelMidX, source: 'center', label: 'Centro X' });
-        }
-        if (Math.abs(elMidY - labelMidY) < snapDist) {
-          nextY = labelMidY - elH / 2;
-          guides.push({ type: 'y', pos: labelMidY, source: 'center', label: 'Centro Y' });
-        }
+        considerX(labelMidX - elW / 2, { type: 'x', pos: labelMidX, source: 'center', label: 'Centro X' });
+        considerY(labelMidY - elH / 2, { type: 'y', pos: labelMidY, source: 'center', label: 'Centro Y' });
 
-        // B. Canvas Edges & Margins (0mm, project.widthMm, and 2mm safe zone)
-        if (Math.abs(nextX) < snapDist) {
-          nextX = 0;
-          guides.push({ type: 'x', pos: 0, source: 'canvas-edge', label: 'Borda Esq' });
-        } else if (Math.abs(nextX - 2) < snapDist) {
-          nextX = 2;
-          guides.push({ type: 'x', pos: 2, source: 'canvas-edge', label: 'Margem 2mm' });
-        }
+        // B. Canvas Edges & 2mm Safe Margins
+        considerX(0, { type: 'x', pos: 0, source: 'canvas-edge', label: 'Borda Esq' });
+        considerX(2, { type: 'x', pos: 2, source: 'canvas-edge', label: 'Margem 2mm' });
+        considerX(project.widthMm - elW, { type: 'x', pos: project.widthMm, source: 'canvas-edge', label: 'Borda Dir' });
+        considerX(project.widthMm - 2 - elW, { type: 'x', pos: project.widthMm - 2, source: 'canvas-edge', label: 'Margem 2mm' });
 
-        if (Math.abs(nextX + elW - project.widthMm) < snapDist) {
-          nextX = project.widthMm - elW;
-          guides.push({ type: 'x', pos: project.widthMm, source: 'canvas-edge', label: 'Borda Dir' });
-        } else if (Math.abs(nextX + elW - (project.widthMm - 2)) < snapDist) {
-          nextX = project.widthMm - 2 - elW;
-          guides.push({ type: 'x', pos: project.widthMm - 2, source: 'canvas-edge', label: 'Margem 2mm' });
-        }
-
-        if (Math.abs(nextY) < snapDist) {
-          nextY = 0;
-          guides.push({ type: 'y', pos: 0, source: 'canvas-edge', label: 'Borda Topo' });
-        } else if (Math.abs(nextY - 2) < snapDist) {
-          nextY = 2;
-          guides.push({ type: 'y', pos: 2, source: 'canvas-edge', label: 'Margem 2mm' });
-        }
-
-        if (Math.abs(nextY + elH - project.heightMm) < snapDist) {
-          nextY = project.heightMm - elH;
-          guides.push({ type: 'y', pos: project.heightMm, source: 'canvas-edge', label: 'Borda Base' });
-        } else if (Math.abs(nextY + elH - (project.heightMm - 2)) < snapDist) {
-          nextY = project.heightMm - 2 - elH;
-          guides.push({ type: 'y', pos: project.heightMm - 2, source: 'canvas-edge', label: 'Margem 2mm' });
-        }
+        considerY(0, { type: 'y', pos: 0, source: 'canvas-edge', label: 'Borda Topo' });
+        considerY(2, { type: 'y', pos: 2, source: 'canvas-edge', label: 'Margem 2mm' });
+        considerY(project.heightMm - elH, { type: 'y', pos: project.heightMm, source: 'canvas-edge', label: 'Borda Base' });
+        considerY(project.heightMm - 2 - elH, { type: 'y', pos: project.heightMm - 2, source: 'canvas-edge', label: 'Margem 2mm' });
 
         // C. Dynamic alignment to other elements on the label
         const otherElements = project.elements.filter(
@@ -886,59 +929,26 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
           const oTop = other.y;
           const oBottom = other.y + other.height;
 
-          // Horizontal alignment checks (X axis)
-          // Center-to-center
-          if (Math.abs(nextX + elW / 2 - oMidX) < snapDist) {
-            nextX = oMidX - elW / 2;
-            guides.push({ type: 'x', pos: oMidX, source: 'center', label: 'Centro' });
-          }
-          // Left-to-left
-          else if (Math.abs(nextX - oLeft) < snapDist) {
-            nextX = oLeft;
-            guides.push({ type: 'x', pos: oLeft, source: 'edge', label: 'Alinhado Esq' });
-          }
-          // Right-to-right
-          else if (Math.abs(nextX + elW - oRight) < snapDist) {
-            nextX = oRight - elW;
-            guides.push({ type: 'x', pos: oRight, source: 'edge', label: 'Alinhado Dir' });
-          }
-          // Abutment: Left-to-Right
-          else if (Math.abs(nextX - oRight) < snapDist) {
-            nextX = oRight;
-            guides.push({ type: 'x', pos: oRight, source: 'edge', label: 'Encostado' });
-          }
-          // Abutment: Right-to-Left
-          else if (Math.abs(nextX + elW - oLeft) < snapDist) {
-            nextX = oLeft - elW;
-            guides.push({ type: 'x', pos: oLeft, source: 'edge', label: 'Encostado' });
-          }
+          considerX(oMidX - elW / 2, { type: 'x', pos: oMidX, source: 'center', label: 'Centro' });
+          considerX(oLeft, { type: 'x', pos: oLeft, source: 'edge', label: 'Alinhado Esq' });
+          considerX(oRight - elW, { type: 'x', pos: oRight, source: 'edge', label: 'Alinhado Dir' });
+          considerX(oRight, { type: 'x', pos: oRight, source: 'edge', label: 'Encostado' });
+          considerX(oLeft - elW, { type: 'x', pos: oLeft, source: 'edge', label: 'Encostado' });
 
-          // Vertical alignment checks (Y axis)
-          // Center-to-center
-          if (Math.abs(nextY + elH / 2 - oMidY) < snapDist) {
-            nextY = oMidY - elH / 2;
-            guides.push({ type: 'y', pos: oMidY, source: 'center', label: 'Centro' });
-          }
-          // Top-to-top
-          else if (Math.abs(nextY - oTop) < snapDist) {
-            nextY = oTop;
-            guides.push({ type: 'y', pos: oTop, source: 'edge', label: 'Alinhado Topo' });
-          }
-          // Bottom-to-bottom
-          else if (Math.abs(nextY + elH - oBottom) < snapDist) {
-            nextY = oBottom - elH;
-            guides.push({ type: 'y', pos: oBottom, source: 'edge', label: 'Alinhado Base' });
-          }
-          // Stacking: Top-to-Bottom
-          else if (Math.abs(nextY - oBottom) < snapDist) {
-            nextY = oBottom;
-            guides.push({ type: 'y', pos: oBottom, source: 'edge', label: 'Abaixo' });
-          }
-          // Stacking: Bottom-to-Top
-          else if (Math.abs(nextY + elH - oTop) < snapDist) {
-            nextY = oTop - elH;
-            guides.push({ type: 'y', pos: oTop, source: 'edge', label: 'Acima' });
-          }
+          considerY(oMidY - elH / 2, { type: 'y', pos: oMidY, source: 'center', label: 'Centro' });
+          considerY(oTop, { type: 'y', pos: oTop, source: 'edge', label: 'Alinhado Topo' });
+          considerY(oBottom - elH, { type: 'y', pos: oBottom, source: 'edge', label: 'Alinhado Base' });
+          considerY(oBottom, { type: 'y', pos: oBottom, source: 'edge', label: 'Abaixo' });
+          considerY(oTop - elH, { type: 'y', pos: oTop, source: 'edge', label: 'Acima' });
+        }
+
+        if (bestX) {
+          nextX = (bestX as { value: number; guide: SmartAlignmentGuide }).value;
+          guides.push((bestX as { value: number; guide: SmartAlignmentGuide }).guide);
+        }
+        if (bestY) {
+          nextY = (bestY as { value: number; guide: SmartAlignmentGuide }).value;
+          guides.push((bestY as { value: number; guide: SmartAlignmentGuide }).guide);
         }
       }
 
@@ -1032,35 +1042,38 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
       setDragState(null);
       setSmartGuides([]);
     }
+    hasPushedDragHistoryRef.current = false;
   };
 
   return (
     <div
       ref={containerRef}
-      className="relative flex-1 flex flex-col items-center justify-center p-4 sm:p-8 bg-neutral-100 overflow-auto select-none min-h-[420px] touch-none"
+      className="relative flex-1 flex flex-col items-center justify-center p-4 sm:p-8 bg-neutral-100 dark:bg-neutral-950 overflow-auto select-none min-h-[420px] touch-none transition-colors"
     >
       {/* Floating Multi-touch Gesture Notice HUD */}
       {gestureNotice && (
-        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 bg-neutral-900/90 backdrop-blur-md text-white text-xs font-mono rounded-full shadow-lg pointer-events-none flex items-center gap-2 animate-in fade-in zoom-in-95 duration-100 border border-neutral-700">
+        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 bg-neutral-900/90 dark:bg-neutral-800/95 backdrop-blur-md text-white text-xs font-mono rounded-full shadow-lg pointer-events-none flex items-center gap-2 animate-in fade-in zoom-in-95 duration-100 border border-neutral-700">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
           <span className="font-semibold">{gestureNotice}</span>
         </div>
       )}
 
       {/* Dimension & Shape Badge */}
-      <div className="absolute top-2.5 left-2 sm:left-4 flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs font-mono text-neutral-600 bg-white/90 backdrop-blur-sm px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border border-neutral-200 shadow-xs pointer-events-none z-10 max-w-[calc(100vw-16px)] overflow-hidden">
+      <div className="absolute top-2.5 left-2 sm:left-4 flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs font-mono text-neutral-600 dark:text-neutral-300 bg-white/90 dark:bg-neutral-900/90 backdrop-blur-sm px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 shadow-xs pointer-events-none z-10 max-w-[calc(100vw-16px)] overflow-hidden">
         <span>{project.widthMm} × {project.heightMm} mm</span>
-        <span className="text-neutral-300">|</span>
-        <span className="font-semibold text-neutral-800 flex items-center gap-1 font-sans truncate">
+        <span className="text-neutral-300 dark:text-neutral-700">|</span>
+        <span className="font-semibold text-neutral-800 dark:text-neutral-100 flex items-center gap-1 font-sans truncate">
           <span className="w-1.5 h-1.5 rounded-full bg-blue-500 inline-block shrink-0" />
           {getShapeInfo(project.shape).badge}
         </span>
-        <span className="text-neutral-300 hidden sm:inline">|</span>
-        <span className="hidden sm:inline">{Math.round(project.widthMm * 8)} × {Math.round(project.heightMm * 8)} px</span>
+        <span className="text-neutral-300 dark:text-neutral-700 hidden sm:inline">|</span>
+        <span className="hidden sm:inline">
+          {Math.round(project.widthMm * ((dpi || 203) / 25.4))} × {Math.round(project.heightMm * ((dpi || 203) / 25.4))} px
+        </span>
         {selectedElement && (
           <>
-            <span className="text-neutral-300 hidden md:inline">|</span>
-            <span className="text-blue-600 font-medium hidden md:inline truncate">
+            <span className="text-neutral-300 dark:text-neutral-700 hidden md:inline">|</span>
+            <span className="text-blue-600 dark:text-blue-400 font-medium hidden md:inline truncate">
               Sel: {selectedElement.width}×{selectedElement.height}mm {selectedElement.rotation ? `(${selectedElement.rotation}°)` : ''}
             </span>
           </>
@@ -1069,35 +1082,39 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
 
       {/* Real Thermal Print Preview Notice Banner */}
       {realThermalPreview && (
-        <div className="absolute top-11 sm:top-3 right-2 sm:right-4 flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs font-medium text-amber-950 bg-amber-50/95 border border-amber-300 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg shadow-xs z-10 backdrop-blur-xs">
-          <Flame className="w-3.5 h-3.5 text-amber-600 fill-amber-500 animate-pulse shrink-0" />
+        <div className="absolute top-11 sm:top-3 right-2 sm:right-4 flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs font-medium text-amber-950 dark:text-amber-200 bg-amber-50/95 dark:bg-amber-950/90 border border-amber-300 dark:border-amber-700/70 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg shadow-xs z-10 backdrop-blur-xs">
+          <Flame className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 fill-amber-500 shrink-0" />
           <span className="hidden xs:inline">Visualização Térmica Real</span>
           <span className="xs:hidden">Térmico Real</span>
           <button
             onClick={toggleRealThermalPreview}
-            className="ml-1 text-[10px] sm:text-[11px] text-amber-800 hover:text-amber-950 underline font-semibold cursor-pointer"
+            className="ml-1 text-[10px] sm:text-[11px] text-amber-800 dark:text-amber-300 hover:text-amber-950 dark:hover:text-white underline font-semibold cursor-pointer"
           >
             Sair
           </button>
         </div>
       )}
 
-      {/* Zoom & Quick Controls floating bar - elevated above mobile bottom bar */}
-      <div className="absolute bottom-[68px] md:bottom-3 right-2 sm:right-4 flex items-center gap-1 bg-white/95 backdrop-blur-sm p-1 rounded-xl border border-neutral-200 shadow-md z-10 select-none">
+      {/* Zoom & Quick Controls floating bar - elevated above mobile bottom bar & contextual bar */}
+      <div
+        className={`absolute ${
+          selectedElement ? 'bottom-[132px]' : 'bottom-[68px]'
+        } md:bottom-3 right-2 sm:right-4 flex items-center gap-1 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-sm p-1 rounded-xl border border-neutral-200 dark:border-neutral-800 shadow-md z-10 select-none transition-all`}
+      >
         <button
           onClick={() => setZoom((z) => Math.max(0.4, Math.round((z - 0.25) * 100) / 100))}
-          className="w-8 h-8 flex items-center justify-center text-sm font-bold text-neutral-700 hover:bg-neutral-100 rounded-lg transition-colors cursor-pointer"
+          className="w-8 h-8 flex items-center justify-center text-sm font-bold text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg transition-colors cursor-pointer"
           title="Diminuir Zoom"
           aria-label="Diminuir Zoom"
         >
           -
         </button>
-        <span className="text-xs font-mono text-neutral-600 px-1 min-w-[42px] text-center">
+        <span className="text-xs font-mono text-neutral-600 dark:text-neutral-300 px-1 min-w-[42px] text-center">
           {Math.round(zoom * 100)}%
         </span>
         <button
           onClick={() => setZoom((z) => Math.min(2.5, Math.round((z + 0.25) * 100) / 100))}
-          className="w-8 h-8 flex items-center justify-center text-sm font-bold text-neutral-700 hover:bg-neutral-100 rounded-lg transition-colors cursor-pointer"
+          className="w-8 h-8 flex items-center justify-center text-sm font-bold text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg transition-colors cursor-pointer"
           title="Aumentar Zoom"
           aria-label="Aumentar Zoom"
         >
@@ -1106,21 +1123,21 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
 
         <button
           onClick={fitToScreen}
-          className="px-2 py-1.5 rounded-lg text-xs font-medium text-neutral-700 hover:text-neutral-900 hover:bg-neutral-100 transition-colors cursor-pointer flex items-center gap-1 min-h-[32px]"
+          className="px-2 py-1.5 rounded-lg text-xs font-medium text-neutral-700 dark:text-neutral-200 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer flex items-center gap-1 min-h-[32px]"
           title="Ajustar à Tela"
         >
           <Maximize2 className="w-3.5 h-3.5" />
           <span className="hidden xs:inline">Ajustar</span>
         </button>
 
-        <div className="h-4 w-px bg-neutral-200 mx-0.5" />
+        <div className="h-4 w-px bg-neutral-200 dark:bg-neutral-700 mx-0.5" />
 
         <button
           onClick={toggleRealThermalPreview}
           className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer min-h-[32px] ${
             realThermalPreview
               ? 'bg-amber-500 text-white font-medium shadow-2xs'
-              : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100'
+              : 'text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800'
           }`}
           title="Alternar Visualização de Impressão Real com Dithering Floyd-Steinberg"
         >
@@ -1138,7 +1155,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
           marginTop: showRulers ? 24 : 0,
           marginLeft: showRulers ? 24 : 0,
           filter:
-            'drop-shadow(0 15px 25px rgba(0, 0, 0, 0.12)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.05))',
+            'drop-shadow(0 15px 25px rgba(0, 0, 0, 0.22)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.12))',
         }}
         onPointerLeave={() => setCursorMm(null)}
       >
@@ -1154,7 +1171,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({ onCanvasReady }) => 
         )}
 
         {/* Physical Paper Notch Mark for Mini Roll realism */}
-        <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-4 h-1 bg-neutral-300 rounded-b-sm pointer-events-none" />
+        <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-4 h-1 bg-neutral-300 dark:bg-neutral-600 rounded-b-sm pointer-events-none" />
 
         <canvas
           ref={canvasRef}

@@ -511,18 +511,20 @@ export function drawThermalBorder(
       ctx.stroke();
 
       // Scissor or dash separator across notch line
-      ctx.setLineDash([strokeW * 2, strokeW * 3]);
-      ctx.beginPath();
-      ctx.moveTo(bX + notchR + 2, midY);
-      ctx.lineTo(bX + bW - notchR - 2, midY);
-      ctx.stroke();
+      if (bW > notchR * 2 + 6) {
+        ctx.setLineDash([strokeW * 2, strokeW * 3]);
+        ctx.beginPath();
+        ctx.moveTo(bX + notchR + 2, midY);
+        ctx.lineTo(bX + bW - notchR - 2, midY);
+        ctx.stroke();
+      }
       break;
     }
 
     case 'receipt-tear': {
       // Thermal receipt with perforated saw-tooth cut line at top and bottom
-      const zigW = Math.min(3 * scaleFactor, bW / 16);
-      const numTeeth = Math.floor(bW / zigW);
+      const zigW = Math.max(1, Math.min(3 * scaleFactor, bW / 16));
+      const numTeeth = Math.max(4, Math.floor(bW / zigW));
       const actualZig = bW / numTeeth;
 
       ctx.beginPath();
@@ -599,7 +601,11 @@ export function drawThermalBorder(
       ctx.rect(bX, bY, bW, bH);
       // Inset box
       const inGap = 2 * scaleFactor;
-      ctx.rect(bX + inGap, bY + barHeight + inGap, bW - inGap * 2, bH - barHeight * 2 - inGap * 2);
+      const innerW = bW - inGap * 2;
+      const innerH = bH - barHeight * 2 - inGap * 2;
+      if (innerW > 2 && innerH > 2) {
+        ctx.rect(bX + inGap, bY + barHeight + inGap, innerW, innerH);
+      }
       ctx.stroke();
       break;
     }
@@ -643,7 +649,9 @@ export function drawThermalBorder(
 
       // Inner inset rectangle
       const inPad = cStep * 0.7;
-      ctx.strokeRect(bX + inPad, bY + inPad, bW - inPad * 2, bH - inPad * 2);
+      if (bW > inPad * 2 + 2 && bH > inPad * 2 + 2) {
+        ctx.strokeRect(bX + inPad, bY + inPad, bW - inPad * 2, bH - inPad * 2);
+      }
       break;
     }
 

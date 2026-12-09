@@ -35,7 +35,7 @@ export const RulerOverlay: React.FC<RulerOverlayProps> = ({
           y1={rulerThickness - tickHeight}
           x2={x}
           y2={rulerThickness}
-          stroke="#9ca3af"
+          className="stroke-neutral-400 dark:stroke-neutral-600"
           strokeWidth={isMajor ? 1.2 : 0.8}
         />
         {isMajor && (
@@ -44,7 +44,7 @@ export const RulerOverlay: React.FC<RulerOverlayProps> = ({
             y={9}
             fontSize="8"
             fontFamily="monospace"
-            fill="#4b5563"
+            className="fill-neutral-600 dark:fill-neutral-400"
             textAnchor="start"
           >
             {mm}
@@ -69,7 +69,7 @@ export const RulerOverlay: React.FC<RulerOverlayProps> = ({
           y1={y}
           x2={rulerThickness}
           y2={y}
-          stroke="#9ca3af"
+          className="stroke-neutral-400 dark:stroke-neutral-600"
           strokeWidth={isMajor ? 1.2 : 0.8}
         />
         {isMajor && (
@@ -78,7 +78,7 @@ export const RulerOverlay: React.FC<RulerOverlayProps> = ({
             y={y + 8}
             fontSize="8"
             fontFamily="monospace"
-            fill="#4b5563"
+            className="fill-neutral-600 dark:fill-neutral-400"
             textAnchor="start"
           >
             {mm}
@@ -92,7 +92,7 @@ export const RulerOverlay: React.FC<RulerOverlayProps> = ({
     <>
       {/* Corner Box (Intersection) */}
       <div
-        className="absolute z-20 flex items-center justify-center bg-neutral-200 border-r border-b border-neutral-300 select-none text-[9px] font-mono font-bold text-neutral-600"
+        className="absolute z-20 flex items-center justify-center bg-neutral-200 dark:bg-neutral-800 border-r border-b border-neutral-300 dark:border-neutral-700 select-none text-[9px] font-mono font-bold text-neutral-600 dark:text-neutral-400"
         style={{
           width: rulerThickness,
           height: rulerThickness,
@@ -106,7 +106,7 @@ export const RulerOverlay: React.FC<RulerOverlayProps> = ({
 
       {/* Top Horizontal Ruler */}
       <div
-        className="absolute z-10 bg-neutral-100 border-b border-neutral-300 select-none overflow-hidden"
+        className="absolute z-10 bg-neutral-100 dark:bg-neutral-900 border-b border-neutral-300 dark:border-neutral-700 select-none overflow-hidden"
         style={{
           top: -rulerThickness,
           left: 0,
@@ -122,7 +122,7 @@ export const RulerOverlay: React.FC<RulerOverlayProps> = ({
               y={0}
               width={Math.max(1, selectedElement.width * pxPerMm)}
               height={rulerThickness}
-              fill="rgba(59, 130, 246, 0.2)"
+              fill="rgba(59, 130, 246, 0.25)"
             />
           )}
 
@@ -144,7 +144,7 @@ export const RulerOverlay: React.FC<RulerOverlayProps> = ({
 
       {/* Left Vertical Ruler */}
       <div
-        className="absolute z-10 bg-neutral-100 border-r border-neutral-300 select-none overflow-hidden"
+        className="absolute z-10 bg-neutral-100 dark:bg-neutral-900 border-r border-neutral-300 dark:border-neutral-700 select-none overflow-hidden"
         style={{
           top: 0,
           left: -rulerThickness,
@@ -160,7 +160,7 @@ export const RulerOverlay: React.FC<RulerOverlayProps> = ({
               y={selectedElement.y * pxPerMm}
               width={rulerThickness}
               height={Math.max(1, selectedElement.height * pxPerMm)}
-              fill="rgba(59, 130, 246, 0.2)"
+              fill="rgba(59, 130, 246, 0.25)"
             />
           )}
 

@@ -2,8 +2,17 @@ import QRCode from 'qrcode';
 import JsBarcode from 'jsbarcode';
 import { BarcodeFormat } from '../types/label';
 
+const MAX_CODE_CACHE = 150;
 const qrCache = new Map<string, HTMLCanvasElement>();
 const barcodeCache = new Map<string, HTMLCanvasElement>();
+
+function setCodeCache(cache: Map<string, HTMLCanvasElement>, key: string, value: HTMLCanvasElement) {
+  if (cache.size >= MAX_CODE_CACHE) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, value);
+}
 
 /**
  * Generates a clean high-resolution canvas for a QR Code
@@ -34,7 +43,7 @@ export async function renderQrCodeCanvas(
         light: bgColor === 'transparent' ? '#00000000' : bgColor,
       },
     });
-    qrCache.set(cacheKey, canvas);
+    setCodeCache(qrCache, cacheKey, canvas);
     return canvas;
   } catch (err) {
     console.error('QR Code render error:', err);
@@ -87,7 +96,7 @@ export function renderBarcodeCanvas(
       margin: 0,
       flat: true,
     });
-    barcodeCache.set(cacheKey, canvas);
+    setCodeCache(barcodeCache, cacheKey, canvas);
     return canvas;
   } catch (err) {
     console.warn('Barcode generation warning (fallback):', err);

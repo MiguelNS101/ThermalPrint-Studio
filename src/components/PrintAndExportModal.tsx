@@ -48,11 +48,11 @@ const SAMPLE_CSV_PRESETS = [
   {
     name: 'Produtos & Preços',
     data: `Nome,Tamanho,Preco,CodigoBarras,Link
-Vestido Linho Premium,M,R$ 89,90,789123456780,https://loja.com/p1
-Camisa Algodão Egípcio,G,R$ 119,00,789123456781,https://loja.com/p2
-Calça Jeans Slim,42,R$ 149,90,789123456782,https://loja.com/p3
-Blazer Alfaiataria,P,R$ 199,00,789123456783,https://loja.com/p4
-Saia Midi Plissada,M,R$ 79,90,789123456784,https://loja.com/p5`,
+Vestido Linho Premium,M,"R$ 89,90",789123456780,https://loja.com/p1
+Camisa Algodão Egípcio,G,"R$ 119,00",789123456781,https://loja.com/p2
+Calça Jeans Slim,42,"R$ 149,90",789123456782,https://loja.com/p3
+Blazer Alfaiataria,P,"R$ 199,00",789123456783,https://loja.com/p4
+Saia Midi Plissada,M,"R$ 79,90",789123456784,https://loja.com/p5`,
   },
   {
     name: 'Destinatários & Envio',
@@ -73,6 +73,32 @@ Sal Rosa do Himalaia,FINO · MINERAL NATURAL,LOTE-05`,
   },
 ];
 
+// RFC-4180-compatible single CSV line splitter supporting quoted fields and escaped quotes
+function parseCsvLine(line: string, delimiter: string): string[] {
+  const fields: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      fields.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  fields.push(current.trim());
+  return fields;
+}
+
 export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
   isOpen,
   onClose,
@@ -84,13 +110,21 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
   // Mode: Single thermal, Batch CSV/Excel/JSON, Print Queue, or A4 Sheet Grid
   const [activeTab, setActiveTab] = useState<'thermal' | 'batch-csv' | 'queue' | 'a4-sheet'>('thermal');
 
-  // Sync initial tab when modal opens
+  // Sync initial tab and export DPI when modal opens or context DPI changes
   useEffect(() => {
     if (isOpen && initialTab) {
       setActiveTab(initialTab);
     }
+    if (!isOpen) {
+      setConfirmClearQueue(false);
+    }
   }, [isOpen, initialTab]);
+
   const [exportDpi, setExportDpi] = useState<number>(dpi || 203);
+  useEffect(() => {
+    setExportDpi(dpi || 203);
+  }, [dpi, isOpen]);
+
   const [monochrome1Bit, setMonochrome1Bit] = useState<boolean>(false);
 
   // Number of copies
@@ -130,6 +164,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
 
   // Print Queue State
   const [queue, setQueue] = useState<RollQueueItem[]>([]);
+  const [confirmClearQueue, setConfirmClearQueue] = useState<boolean>(false);
   const [gapMm, setGapMm] = useState<number>(2); // Spacing between labels for continuous roll
   const [feedTearMm, setFeedTearMm] = useState<number>(8); // Extra feed at job end for cutter/tear bar
   const [queueStripPreviewUrl, setQueueStripPreviewUrl] = useState<string>('');
@@ -137,25 +172,46 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
 
   const printBatchContainerRef = useRef<HTMLDivElement>(null);
   const csvFileInputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef<boolean>(false);
+  const toastTimeoutRef = useRef<number | null>(null);
 
   // Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const showToast = (msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3500);
+    if (toastTimeoutRef.current !== null) {
+      window.clearTimeout(toastTimeoutRef.current);
+    }
+    toastTimeoutRef.current = window.setTimeout(() => {
+      setToastMsg(null);
+      toastTimeoutRef.current = null;
+    }, 3500);
   };
 
-  // Initialize queue with current design if empty
   useEffect(() => {
-    if (isOpen && queue.length === 0) {
-      setQueue([
-        {
-          id: 'initial-current',
-          title: project.name || 'Etiqueta Atual',
-          copies: copiesCount || 1,
-        },
-      ]);
+    return () => {
+      if (toastTimeoutRef.current !== null) {
+        window.clearTimeout(toastTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  // Initialize queue with current design only on modal open transition if empty
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      setQueue((prev) =>
+        prev.length === 0
+          ? [
+              {
+                id: 'initial-current',
+                title: project.name || 'Etiqueta Atual',
+                copies: copiesCount || 1,
+              },
+            ]
+          : prev
+      );
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, project.name, copiesCount]);
 
   // Update base preview when canvas or project or export options change
@@ -234,14 +290,14 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
     const headerLine = lines[0];
     const delimiter = headerLine.includes(';') ? ';' : headerLine.includes('\t') ? '\t' : ',';
 
-    const headers = headerLine.split(delimiter).map((h) => h.trim().replace(/^"|"$/g, ''));
+    const headers = parseCsvLine(headerLine, delimiter);
     setCsvHeaders(headers);
 
     const rows: Record<string, string>[] = [];
     for (let i = 1; i < lines.length; i++) {
       const line = lines[i].trim();
       if (!line) continue;
-      const values = line.split(delimiter).map((v) => v.trim().replace(/^"|"$/g, ''));
+      const values = parseCsvLine(line, delimiter);
       const rowObj: Record<string, string> = {};
       headers.forEach((h, idx) => {
         rowObj[h] = values[idx] || '';
@@ -256,6 +312,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
   // Universal File Import Handler: CSV, TSV, TXT, JSON, and Excel (.xlsx, .xls)
   const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     const lowerName = file.name.toLowerCase();
@@ -407,6 +464,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
       return;
     }
 
+    let isCurrent = true;
     const row = csvRows[previewRowIndex];
     const overrides = new Map<string, string>();
 
@@ -417,13 +475,24 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
     });
 
     renderProjectToCanvas(project, 203, overrides, monochrome1Bit, row).then((canvas) => {
-      setBatchPreviewDataUrl(canvas.toDataURL('image/png'));
+      if (isCurrent) {
+        setBatchPreviewDataUrl(canvas.toDataURL('image/png'));
+      }
     });
+
+    return () => {
+      isCurrent = false;
+    };
   }, [csvRows, previewRowIndex, fieldMappings, project, monochrome1Bit, previewDataUrl]);
 
   // Update Continuous Roll Strip Preview when Queue or Gap changes
   useEffect(() => {
-    if (activeTab !== 'queue' || queue.length === 0) return;
+    if (activeTab !== 'queue') return;
+    if (queue.length === 0) {
+      setQueueStripPreviewUrl('');
+      setIsRenderingQueueStrip(false);
+      return;
+    }
     let isCurrent = true;
     setIsRenderingQueueStrip(true);
 
@@ -532,9 +601,13 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
   };
 
   const handleClearQueue = () => {
-    if (confirm('Deseja limpar todos os itens da fila de impressão?')) {
-      setQueue([]);
+    if (!confirmClearQueue) {
+      setConfirmClearQueue(true);
+      return;
     }
+    setQueue([]);
+    setConfirmClearQueue(false);
+    showToast('Fila de impressão limpa.');
   };
 
   // Total copies across queue
@@ -552,7 +625,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
 
     try {
       let printer = connectedDevice;
-      if (!printer) {
+      if (!printer || !printer.device.gatt?.connected) {
         printer = await requestBluetoothPrinter();
         setConnectedDevice(printer);
       }
@@ -655,6 +728,9 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
       }
     } catch (err: any) {
       console.error('Bluetooth error:', err);
+      if (connectedDevice && !connectedDevice.device.gatt?.connected) {
+        setConnectedDevice(null);
+      }
       setBtStatus(`Erro: ${err.message || 'Falha ao conectar'}`);
       showToast('Falha na conexão Bluetooth.');
     } finally {
@@ -809,16 +885,20 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
   const handleCopyToClipboard = async () => {
     try {
       const canvas = await renderProjectToCanvas(project, exportDpi, undefined, monochrome1Bit);
-      canvas.toBlob(async (blob) => {
-        if (!blob) return;
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            'image/png': blob,
-          }),
-        ]);
-        showToast('Imagem limpa (sem grade de pontos) copiada para a Área de Transferência!');
-      });
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/png')
+      );
+      if (!blob) {
+        throw new Error('Falha ao gerar imagem para área de transferência.');
+      }
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'image/png': blob,
+        }),
+      ]);
+      showToast('Imagem limpa (sem grade de pontos) copiada para a Área de Transferência!');
     } catch (err) {
+      console.error('Clipboard copy failed:', err);
       showToast('Falha ao copiar. Baixe o arquivo PNG diretamente.');
     }
   };
@@ -829,34 +909,34 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-xs">
-      <div className="relative w-full max-w-4xl bg-white rounded-xl shadow-2xl border border-neutral-200 overflow-hidden flex flex-col max-h-[94vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 dark:bg-black/75 backdrop-blur-xs">
+      <div className="relative w-full max-w-4xl bg-white dark:bg-neutral-900 rounded-xl shadow-2xl border border-neutral-200 dark:border-neutral-800 overflow-hidden flex flex-col max-h-[94vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-neutral-200">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-neutral-200 dark:border-neutral-800">
           <div>
-            <h3 className="text-sm sm:text-base font-semibold text-neutral-900">
+            <h3 className="text-sm sm:text-base font-semibold text-neutral-900 dark:text-neutral-100">
               Imprimir & Gerador em Lote
             </h3>
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
               Imprima via Bluetooth, gere lotes sequenciais de CSV/Excel/JSON e gerencie sua fila de rolos contínuos
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-neutral-400 hover:text-neutral-700 rounded-lg hover:bg-neutral-100 transition-colors cursor-pointer"
+            className="p-1.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Mode Selector Tabs */}
-        <div className="flex items-center px-3 sm:px-6 pt-2.5 pb-2 border-b border-neutral-100 bg-neutral-50/50 gap-1.5 overflow-x-auto text-xs">
+        <div className="flex items-center px-3 sm:px-6 pt-2.5 pb-2 border-b border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/50 gap-1.5 overflow-x-auto text-xs">
           <button
             onClick={() => setActiveTab('thermal')}
             className={`px-3 py-1.5 font-medium rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               activeTab === 'thermal'
-                ? 'bg-neutral-900 text-white shadow-xs'
-                : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100'
+                ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 shadow-xs'
+                : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-800'
             }`}
           >
             <Bluetooth className="w-3.5 h-3.5" />
@@ -867,8 +947,8 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
             onClick={() => setActiveTab('batch-csv')}
             className={`px-3 py-1.5 font-medium rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               activeTab === 'batch-csv'
-                ? 'bg-neutral-900 text-white shadow-xs'
-                : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100'
+                ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 shadow-xs'
+                : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-800'
             }`}
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -879,8 +959,8 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
             onClick={() => setActiveTab('queue')}
             className={`px-3 py-1.5 font-medium rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer relative ${
               activeTab === 'queue'
-                ? 'bg-neutral-900 text-white shadow-xs'
-                : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100'
+                ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 shadow-xs'
+                : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-800'
             }`}
           >
             <ListOrdered className="w-3.5 h-3.5" />
@@ -888,7 +968,9 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
             {totalQueueCopies > 0 && (
               <span
                 className={`ml-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
-                  activeTab === 'queue' ? 'bg-neutral-700 text-white' : 'bg-neutral-200 text-neutral-800'
+                  activeTab === 'queue'
+                    ? 'bg-neutral-700 dark:bg-neutral-300 text-white dark:text-neutral-900'
+                    : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200'
                 }`}
               >
                 {totalQueueCopies}
@@ -900,8 +982,8 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
             onClick={() => setActiveTab('a4-sheet')}
             className={`px-3 py-1.5 font-medium rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               activeTab === 'a4-sheet'
-                ? 'bg-neutral-900 text-white shadow-xs'
-                : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100'
+                ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 shadow-xs'
+                : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-800'
             }`}
           >
             <Grid className="w-3.5 h-3.5" />
@@ -911,8 +993,8 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
 
         {/* Toast Alert */}
         {toastMsg && (
-          <div className="px-6 py-2 bg-emerald-50 text-emerald-800 text-xs font-medium border-b border-emerald-100 flex items-center gap-2">
-            <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+          <div className="px-6 py-2 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 text-xs font-medium border-b border-emerald-100 dark:border-emerald-900/60 flex items-center gap-2">
+            <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{toastMsg}</span>
           </div>
         )}
@@ -925,45 +1007,45 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
               {/* Left Column: Live Preview & Image Actions */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-neutral-800">
+                  <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
                     Prévia de Saída ({project.widthMm} × {project.heightMm} mm)
                   </span>
                   <button
                     onClick={() => setIsImageViewerOpen(true)}
-                    className="text-xs text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
+                    className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 font-medium cursor-pointer"
                   >
                     Visualizar em Alta Resolução
                   </button>
                 </div>
 
-                <div className="relative border border-neutral-200 bg-neutral-100 rounded-xl p-4 flex items-center justify-center min-h-[220px] max-h-[280px] overflow-hidden">
+                <div className="relative border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-neutral-950 rounded-xl p-4 flex items-center justify-center min-h-[220px] max-h-[280px] overflow-hidden">
                   {previewDataUrl ? (
                     <img
                       src={previewDataUrl}
                       alt="Prévia de Impressão"
-                      className="max-h-[220px] max-w-full object-contain shadow-md rounded"
+                      className="max-h-[220px] max-w-full object-contain shadow-md rounded bg-white"
                       style={{ imageRendering: 'pixelated' }}
                     />
                   ) : (
-                    <span className="text-xs text-neutral-400">Carregando prévia...</span>
+                    <span className="text-xs text-neutral-400 dark:text-neutral-500">Carregando prévia...</span>
                   )}
                 </div>
 
                 {/* Copies Counter & Add to Queue */}
-                <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-neutral-50 rounded-xl border border-neutral-200">
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-neutral-50 dark:bg-neutral-950/60 rounded-xl border border-neutral-200 dark:border-neutral-800">
                   <div className="flex items-center gap-2">
-                    <label className="text-xs font-medium text-neutral-700">Número de Cópias:</label>
-                    <div className="flex items-center border border-neutral-300 rounded-lg bg-white overflow-hidden">
+                    <label className="text-xs font-medium text-neutral-700 dark:text-neutral-300">Número de Cópias:</label>
+                    <div className="flex items-center border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 overflow-hidden">
                       <button
                         onClick={() => setCopiesCount((c) => Math.max(1, c - 1))}
-                        className="px-2.5 py-1 text-xs hover:bg-neutral-100 font-bold"
+                        className="px-2.5 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-700 font-bold cursor-pointer"
                       >
                         -
                       </button>
                       <span className="px-3 py-1 text-xs font-mono font-semibold">{copiesCount}</span>
                       <button
                         onClick={() => setCopiesCount((c) => c + 1)}
-                        className="px-2.5 py-1 text-xs hover:bg-neutral-100 font-bold"
+                        className="px-2.5 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-700 font-bold cursor-pointer"
                       >
                         +
                       </button>
@@ -972,7 +1054,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
 
                   <button
                     onClick={handleAddCurrentToQueue}
-                    className="px-3 py-1.5 text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:border-neutral-900 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3 py-1.5 text-xs font-semibold text-neutral-800 dark:text-neutral-200 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 hover:border-neutral-900 dark:hover:border-neutral-400 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Adicionar à Fila</span>
@@ -983,7 +1065,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
               {/* Right Column: Print & Direct Export */}
               <div className="space-y-4">
                 {/* Bluetooth Thermal Print Card */}
-                <div className="p-4 bg-neutral-900 text-white rounded-xl shadow-md space-y-3">
+                <div className="p-4 bg-neutral-900 dark:bg-neutral-950 border border-neutral-800 text-white rounded-xl shadow-md space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Bluetooth className="w-4 h-4 text-blue-400" />
@@ -1014,12 +1096,12 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                 </div>
 
                 {/* Direct Image Download */}
-                <div className="p-4 border border-neutral-200 rounded-xl bg-white space-y-3">
+                <div className="p-4 border border-neutral-200 dark:border-neutral-800 rounded-xl bg-white dark:bg-neutral-800/40 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-neutral-900 block">
+                    <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 block">
                       Exportação Direta de Arquivo
                     </span>
-                    <span className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded font-medium">
+                    <span className="text-[10px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900/60 px-2 py-0.5 rounded font-medium">
                       Alta Definição · Sem Grade
                     </span>
                   </div>
@@ -1027,28 +1109,28 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       onClick={handleDownloadSinglePng}
-                      className="py-2 px-3 rounded-lg border border-neutral-300 hover:border-neutral-900 bg-white hover:bg-neutral-50 text-neutral-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="py-2 px-3 rounded-lg border border-neutral-300 dark:border-neutral-700 hover:border-neutral-900 dark:hover:border-neutral-400 bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       title="Baixar imagem PNG de alta qualidade sem pontos ou bolinhas de grade"
                     >
-                      <Download className="w-3.5 h-3.5 text-neutral-600" />
+                      <Download className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-400" />
                       Baixar PNG (Limpo)
                     </button>
                     <button
                       onClick={handleDownloadSingleJpg}
-                      className="py-2 px-3 rounded-lg border border-neutral-300 hover:border-neutral-900 bg-white hover:bg-neutral-50 text-neutral-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="py-2 px-3 rounded-lg border border-neutral-300 dark:border-neutral-700 hover:border-neutral-900 dark:hover:border-neutral-400 bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       title="Baixar imagem JPEG de alta qualidade sem pontos ou bolinhas de grade"
                     >
-                      <Download className="w-3.5 h-3.5 text-neutral-600" />
+                      <Download className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-400" />
                       Baixar JPG (Limpo)
                     </button>
                   </div>
 
                   <button
                     onClick={handleCopyToClipboard}
-                    className="w-full py-2 px-3 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    className="w-full py-2 px-3 rounded-lg bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     title="Copiar imagem limpa para a área de transferência"
                   >
-                    <Copy className="w-3.5 h-3.5 text-neutral-700" />
+                    <Copy className="w-3.5 h-3.5 text-neutral-700 dark:text-neutral-300" />
                     Copiar Imagem Limpa
                   </button>
                 </div>
@@ -1060,13 +1142,13 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
           {activeTab === 'batch-csv' && (
             <div className="space-y-6">
               {/* Sub-modes: File Import vs. Sequential Generator */}
-              <div className="flex items-center gap-2 border-b border-neutral-200 pb-2">
+              <div className="flex items-center gap-2 border-b border-neutral-200 dark:border-neutral-800 pb-2">
                 <button
                   onClick={() => setBulkMode('file')}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 ${
                     bulkMode === 'file'
-                      ? 'bg-neutral-900 text-white'
-                      : 'bg-neutral-100 text-neutral-600 hover:text-neutral-900'
+                      ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900'
+                      : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100'
                   }`}
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -1077,8 +1159,8 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                   onClick={() => setBulkMode('sequence')}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 ${
                     bulkMode === 'sequence'
-                      ? 'bg-neutral-900 text-white'
-                      : 'bg-neutral-100 text-neutral-600 hover:text-neutral-900'
+                      ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900'
+                      : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100'
                   }`}
                 >
                   <Sparkles className="w-3.5 h-3.5 text-amber-400" />
@@ -1088,14 +1170,14 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
 
               {/* MODE 1: File Import (Excel .xlsx, JSON, CSV) */}
               {bulkMode === 'file' && (
-                <div className="p-4 bg-neutral-50 border border-neutral-200 rounded-xl space-y-3">
+                <div className="p-4 bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200 dark:border-neutral-800 rounded-xl space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h4 className="text-xs font-semibold text-neutral-900 flex items-center gap-1.5">
-                        <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                      <h4 className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 flex items-center gap-1.5">
+                        <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                         Importação de Planilha ou Dados em Lote
                       </h4>
-                      <p className="text-[11px] text-neutral-500">
+                      <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
                         Aceita arquivos <strong>.xlsx, .xls (Excel)</strong>, <strong>.json</strong> ou <strong>.csv</strong> com detecção automática de colunas
                       </p>
                     </div>
@@ -1120,7 +1202,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
 
                   {/* Sample Presets */}
                   <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-                    <span className="text-neutral-500 text-[11px]">Exemplos prontos para testar:</span>
+                    <span className="text-neutral-500 dark:text-neutral-400 text-[11px]">Exemplos prontos para testar:</span>
                     {SAMPLE_CSV_PRESETS.map((sample) => (
                       <button
                         key={sample.name}
@@ -1128,7 +1210,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                           setCsvText(sample.data);
                           parseCsv(sample.data);
                         }}
-                        className="px-2.5 py-1 bg-white border border-neutral-200 hover:border-neutral-400 rounded-md text-[11px] font-medium text-neutral-700 cursor-pointer"
+                        className="px-2.5 py-1 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 hover:border-neutral-400 dark:hover:border-neutral-500 rounded-md text-[11px] font-medium text-neutral-700 dark:text-neutral-200 cursor-pointer"
                       >
                         {sample.name}
                       </button>
@@ -1145,7 +1227,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                         parseCsv(e.target.value);
                       }}
                       placeholder="Ou cole seu texto CSV / JSON aqui (ex: Nome,Preco,CodigoBarras)"
-                      className="w-full p-2.5 text-xs font-mono border border-neutral-200 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-neutral-900"
+                      className="w-full p-2.5 text-xs font-mono border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 rounded-lg focus:outline-none focus:ring-1 focus:ring-neutral-900 dark:focus:ring-neutral-400"
                     />
                   </div>
                 </div>
@@ -1153,13 +1235,13 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
 
               {/* MODE 2: Sequential Number & Barcode Generator */}
               {bulkMode === 'sequence' && (
-                <div className="p-4 bg-amber-50/60 border border-amber-200 rounded-xl space-y-4">
+                <div className="p-4 bg-amber-50/60 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-900/60 rounded-xl space-y-4">
                   <div>
-                    <h4 className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-amber-600" />
+                    <h4 className="text-xs font-bold text-amber-950 dark:text-amber-200 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                       Gerador Sequencial de Lotes (Números, Códigos de Barras e QR Codes)
                     </h4>
-                    <p className="text-[11px] text-amber-800">
+                    <p className="text-[11px] text-amber-800 dark:text-amber-300/80">
                       Gere automaticamente dezenas ou centenas de etiquetas numeradas sequencialmente sem precisar de arquivo externo.
                     </p>
                   </div>
@@ -1167,7 +1249,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                   {/* Sequence Configuration Fields */}
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
                     <div>
-                      <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+                      <label className="block text-[11px] font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                         Quantidade
                       </label>
                       <input
@@ -1176,12 +1258,12 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                         max={1000}
                         value={seqCount}
                         onChange={(e) => setSeqCount(Math.max(1, Number(e.target.value) || 1))}
-                        className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 rounded-lg text-xs font-mono text-center font-bold"
+                        className="w-full px-2.5 py-1.5 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-neutral-700 rounded-lg text-xs font-mono text-center font-bold"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+                      <label className="block text-[11px] font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                         Prefixo
                       </label>
                       <input
@@ -1189,24 +1271,24 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                         value={seqPrefix}
                         onChange={(e) => setSeqPrefix(e.target.value)}
                         placeholder="ex: LOTE-"
-                        className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 rounded-lg text-xs font-mono"
+                        className="w-full px-2.5 py-1.5 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 border border-neutral-300 dark:border-neutral-700 rounded-lg text-xs font-mono"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+                      <label className="block text-[11px] font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                         Número Inicial
                       </label>
                       <input
                         type="number"
                         value={seqStart}
                         onChange={(e) => setSeqStart(Number(e.target.value) || 1)}
-                        className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 rounded-lg text-xs font-mono text-center"
+                        className="w-full px-2.5 py-1.5 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-neutral-700 rounded-lg text-xs font-mono text-center"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+                      <label className="block text-[11px] font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                         Passo (+N)
                       </label>
                       <input
@@ -1214,12 +1296,12 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                         min={1}
                         value={seqStep}
                         onChange={(e) => setSeqStep(Math.max(1, Number(e.target.value) || 1))}
-                        className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 rounded-lg text-xs font-mono text-center"
+                        className="w-full px-2.5 py-1.5 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-neutral-700 rounded-lg text-xs font-mono text-center"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+                      <label className="block text-[11px] font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                         Dígitos (000X)
                       </label>
                       <input
@@ -1228,12 +1310,12 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                         max={10}
                         value={seqDigits}
                         onChange={(e) => setSeqDigits(Math.max(0, Number(e.target.value) || 0))}
-                        className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 rounded-lg text-xs font-mono text-center"
+                        className="w-full px-2.5 py-1.5 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-neutral-700 rounded-lg text-xs font-mono text-center"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-medium text-neutral-700 mb-1">
+                      <label className="block text-[11px] font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                         Sufixo
                       </label>
                       <input
@@ -1241,15 +1323,15 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                         value={seqSuffix}
                         onChange={(e) => setSeqSuffix(e.target.value)}
                         placeholder="ex: -BR"
-                        className="w-full px-2.5 py-1.5 bg-white border border-neutral-300 rounded-lg text-xs font-mono"
+                        className="w-full px-2.5 py-1.5 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 border border-neutral-300 dark:border-neutral-700 rounded-lg text-xs font-mono"
                       />
                     </div>
                   </div>
 
                   {/* Sample Preview of Generated String */}
-                  <div className="p-2.5 bg-white rounded-lg border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="text-neutral-600">Exemplo da sequência gerada:</span>
-                    <span className="font-mono font-bold text-neutral-900 bg-amber-100/70 px-2.5 py-0.5 rounded">
+                  <div className="p-2.5 bg-white dark:bg-neutral-900 rounded-lg border border-amber-200 dark:border-amber-900/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-neutral-600 dark:text-neutral-400">Exemplo da sequência gerada:</span>
+                    <span className="font-mono font-bold text-neutral-900 dark:text-amber-200 bg-amber-100/70 dark:bg-amber-950/70 px-2.5 py-0.5 rounded">
                       {seqPrefix}
                       {seqDigits > 0 ? String(seqStart).padStart(seqDigits, '0') : seqStart}
                       {seqSuffix}
@@ -1265,16 +1347,16 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       onClick={handleGenerateSequence}
-                      className="px-4 py-2 bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold rounded-lg flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+                      className="px-4 py-2 bg-neutral-900 dark:bg-neutral-100 hover:bg-neutral-800 dark:hover:bg-neutral-200 text-white dark:text-neutral-900 text-xs font-semibold rounded-lg flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                      <Sparkles className="w-3.5 h-3.5 text-amber-400 dark:text-amber-600" />
                       <span>Gerar Lote Sequencial ({seqCount} etiquetas)</span>
                     </button>
 
                     {csvRows.length > 0 && (
                       <button
                         onClick={handleAppendSequenceToExisting}
-                        className="px-3.5 py-2 bg-white border border-neutral-300 hover:border-neutral-900 text-neutral-800 text-xs font-medium rounded-lg transition-colors cursor-pointer"
+                        className="px-3.5 py-2 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 hover:border-neutral-900 dark:hover:border-neutral-400 text-neutral-800 dark:text-neutral-200 text-xs font-medium rounded-lg transition-colors cursor-pointer"
                       >
                         Adicionar aos Dados Importados Atuais
                       </button>
@@ -1287,17 +1369,17 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
               {csvRows.length > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {/* Left: Column to Element Mapping */}
-                  <div className="border border-neutral-200 bg-white rounded-xl p-4 space-y-4">
-                    <div className="flex items-center justify-between border-b border-neutral-100 pb-2">
-                      <span className="text-xs font-semibold text-neutral-900">
+                  <div className="border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-800/40 rounded-xl p-4 space-y-4">
+                    <div className="flex items-center justify-between border-b border-neutral-100 dark:border-neutral-800 pb-2">
+                      <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
                         Mapeamento de Campos ({csvRows.length} itens)
                       </span>
-                      <span className="text-[11px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-mono">
+                      <span className="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded font-mono">
                         {csvHeaders.length} campos
                       </span>
                     </div>
 
-                    <p className="text-[11px] text-neutral-500 leading-relaxed">
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 leading-relaxed">
                       Associe quais dados substituem cada texto, código de barras ou QR Code do design:
                     </p>
 
@@ -1316,9 +1398,9 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                           return (
                             <div
                               key={el.id}
-                              className="p-2.5 rounded-lg border border-neutral-100 bg-neutral-50/70 flex items-center justify-between gap-3 text-xs"
+                              className="p-2.5 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/70 flex items-center justify-between gap-3 text-xs"
                             >
-                              <span className="font-medium text-neutral-800 truncate max-w-[150px]">
+                              <span className="font-medium text-neutral-800 dark:text-neutral-200 truncate max-w-[150px]">
                                 {labelTitle}
                               </span>
 
@@ -1330,7 +1412,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                                     [el.id]: e.target.value,
                                   }))
                                 }
-                                className="px-2 py-1 border border-neutral-300 rounded bg-white font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-neutral-900"
+                                className="px-2 py-1 border border-neutral-300 dark:border-neutral-700 rounded bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-neutral-900 dark:focus:ring-neutral-400"
                               >
                                 <option value="">(Não alterar)</option>
                                 {csvHeaders.map((col) => (
@@ -1346,27 +1428,27 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                   </div>
 
                   {/* Right: Batch Live Preview & Queue Bridge */}
-                  <div className="border border-neutral-200 bg-white rounded-xl p-4 flex flex-col justify-between space-y-4">
+                  <div className="border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-800/40 rounded-xl p-4 flex flex-col justify-between space-y-4">
                     <div>
-                      <div className="flex items-center justify-between border-b border-neutral-100 pb-2">
-                        <span className="text-xs font-semibold text-neutral-900">
+                      <div className="flex items-center justify-between border-b border-neutral-100 dark:border-neutral-800 pb-2">
+                        <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
                           Prévia do Lote em Tempo Real
                         </span>
                         <div className="flex items-center gap-1.5">
                           <button
                             onClick={() => setPreviewRowIndex((i) => Math.max(0, i - 1))}
                             disabled={previewRowIndex <= 0}
-                            className="p-1 rounded border border-neutral-200 disabled:opacity-30 hover:bg-neutral-50"
+                            className="p-1 rounded border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 disabled:opacity-30 hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer"
                           >
                             <ChevronLeft className="w-3.5 h-3.5" />
                           </button>
-                          <span className="text-xs font-mono font-medium text-neutral-700 min-w-[70px] text-center">
+                          <span className="text-xs font-mono font-medium text-neutral-700 dark:text-neutral-300 min-w-[70px] text-center">
                             {previewRowIndex + 1} de {csvRows.length}
                           </span>
                           <button
                             onClick={() => setPreviewRowIndex((i) => Math.min(csvRows.length - 1, i + 1))}
                             disabled={previewRowIndex >= csvRows.length - 1}
-                            className="p-1 rounded border border-neutral-200 disabled:opacity-30 hover:bg-neutral-50"
+                            className="p-1 rounded border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 disabled:opacity-30 hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer"
                           >
                             <ChevronRight className="w-3.5 h-3.5" />
                           </button>
@@ -1374,21 +1456,21 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                       </div>
 
                       {/* Canvas Image Preview */}
-                      <div className="h-44 w-full bg-neutral-100 rounded-lg border border-neutral-200 p-3 flex items-center justify-center mt-3 overflow-hidden">
+                      <div className="h-44 w-full bg-neutral-100 dark:bg-neutral-950 rounded-lg border border-neutral-200 dark:border-neutral-800 p-3 flex items-center justify-center mt-3 overflow-hidden">
                         {batchPreviewDataUrl ? (
                           <img
                             src={batchPreviewDataUrl}
                             alt="Preview Row"
-                            className="max-h-full max-w-full object-contain"
+                            className="max-h-full max-w-full object-contain bg-white rounded"
                             style={{ imageRendering: 'pixelated' }}
                           />
                         ) : (
-                          <span className="text-xs text-neutral-400">Gerando prévia...</span>
+                          <span className="text-xs text-neutral-400 dark:text-neutral-500">Gerando prévia...</span>
                         )}
                       </div>
 
                       {/* Current row values summary */}
-                      <div className="mt-2 p-2 bg-neutral-50 rounded border border-neutral-100 text-[10px] font-mono text-neutral-600 line-clamp-1">
+                      <div className="mt-2 p-2 bg-neutral-50 dark:bg-neutral-900 rounded border border-neutral-100 dark:border-neutral-800 text-[10px] font-mono text-neutral-600 dark:text-neutral-400 line-clamp-1">
                         {Object.entries(csvRows[previewRowIndex] || {})
                           .map(([k, v]) => `${k}: ${v}`)
                           .join(' | ')}
@@ -1396,7 +1478,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                     </div>
 
                     {/* Batch Actions & Send to Queue */}
-                    <div className="space-y-2 pt-2 border-t border-neutral-100">
+                    <div className="space-y-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
                       <button
                         onClick={handleAddBatchToQueue}
                         className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
@@ -1418,9 +1500,9 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                         <button
                           onClick={handleDownloadBatchZip}
                           disabled={isGeneratingBatch}
-                          className="py-2 px-3 rounded-lg border border-neutral-300 hover:border-neutral-900 bg-white hover:bg-neutral-50 text-neutral-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          className="py-2 px-3 rounded-lg border border-neutral-300 dark:border-neutral-700 hover:border-neutral-900 dark:hover:border-neutral-400 bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
-                          <Archive className="w-3.5 h-3.5 text-neutral-600" />
+                          <Archive className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-400" />
                           {isGeneratingBatch ? 'Compactando...' : 'Baixar ZIP'}
                         </button>
                       </div>
@@ -1435,14 +1517,14 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
           {activeTab === 'queue' && (
             <div className="space-y-6">
               {/* Queue Controls & Continuous Spacing Bar */}
-              <div className="p-4 bg-neutral-50 border border-neutral-200 rounded-xl space-y-4">
+              <div className="p-4 bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200 dark:border-neutral-800 rounded-xl space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h4 className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
-                      <ListOrdered className="w-4 h-4 text-blue-600" />
+                    <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-1.5">
+                      <ListOrdered className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                       Gerenciador da Fila de Impressão Contínua
                     </h4>
-                    <p className="text-[11px] text-neutral-500">
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
                       Organize a ordem, defina cópias individuais e ajuste o espaçamento milimétrico (gap) entre as etiquetas do rolo térmico
                     </p>
                   </div>
@@ -1450,7 +1532,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       onClick={handleAddCurrentToQueue}
-                      className="px-3 py-1.5 bg-white border border-neutral-300 hover:border-neutral-900 text-neutral-800 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="px-3 py-1.5 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 hover:border-neutral-900 dark:hover:border-neutral-400 text-neutral-800 dark:text-neutral-200 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Adicionar Design Atual
@@ -1459,24 +1541,29 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                     {queue.length > 0 && (
                       <button
                         onClick={handleClearQueue}
-                        className="px-3 py-1.5 text-xs text-red-600 hover:text-red-800 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                        onMouseLeave={() => setConfirmClearQueue(false)}
+                        className={`px-3 py-1.5 text-xs rounded-lg transition-colors cursor-pointer ${
+                          confirmClearQueue
+                            ? 'bg-red-600 text-white font-semibold hover:bg-red-700'
+                            : 'text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50'
+                        }`}
                       >
-                        Limpar Fila
+                        {confirmClearQueue ? 'Confirmar Limpar?' : 'Limpar Fila'}
                       </button>
                     )}
                   </div>
                 </div>
 
                 {/* Spacing & Gap Adjustment Settings for Continuous Rolls */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 pt-2 border-t border-neutral-200 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 pt-2 border-t border-neutral-200 dark:border-neutral-800 text-xs">
                   {/* Gap between labels */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <label className="font-semibold text-neutral-700 flex items-center gap-1">
-                        <Scissors className="w-3.5 h-3.5 text-neutral-500" />
+                      <label className="font-semibold text-neutral-700 dark:text-neutral-300 flex items-center gap-1">
+                        <Scissors className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
                         Espaçamento / Gap entre Etiquetas:
                       </label>
-                      <span className="font-mono font-bold text-neutral-900 bg-white px-2 py-0.5 rounded border border-neutral-200">
+                      <span className="font-mono font-bold text-neutral-900 dark:text-neutral-100 bg-white dark:bg-neutral-800 px-2 py-0.5 rounded border border-neutral-200 dark:border-neutral-700">
                         {gapMm} mm
                       </span>
                     </div>
@@ -1488,16 +1575,18 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                       step={0.5}
                       value={gapMm}
                       onChange={(e) => setGapMm(Number(e.target.value))}
-                      className="w-full accent-neutral-900 cursor-pointer"
+                      className="w-full accent-neutral-900 dark:accent-neutral-100 cursor-pointer"
                     />
 
-                    <div className="flex items-center gap-1 text-[10px] text-neutral-500">
+                    <div className="flex items-center gap-1 text-[10px] text-neutral-500 dark:text-neutral-400">
                       {[0, 2, 3, 5, 8].map((g) => (
                         <button
                           key={g}
                           onClick={() => setGapMm(g)}
                           className={`px-1.5 py-0.5 rounded border cursor-pointer ${
-                            gapMm === g ? 'bg-neutral-900 text-white font-bold' : 'bg-white hover:bg-neutral-100'
+                            gapMm === g
+                              ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 border-neutral-900 dark:border-neutral-100 font-bold'
+                              : 'bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-700'
                           }`}
                         >
                           {g === 0 ? '0mm (Contínuo)' : `${g}mm`}
@@ -1509,8 +1598,8 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                   {/* Feed Tear-Off margin at end */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <label className="font-semibold text-neutral-700">Avanço Final de Corte (Tear-off):</label>
-                      <span className="font-mono font-bold text-neutral-900 bg-white px-2 py-0.5 rounded border border-neutral-200">
+                      <label className="font-semibold text-neutral-700 dark:text-neutral-300">Avanço Final de Corte (Tear-off):</label>
+                      <span className="font-mono font-bold text-neutral-900 dark:text-neutral-100 bg-white dark:bg-neutral-800 px-2 py-0.5 rounded border border-neutral-200 dark:border-neutral-700">
                         {feedTearMm} mm
                       </span>
                     </div>
@@ -1522,16 +1611,18 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                       step={1}
                       value={feedTearMm}
                       onChange={(e) => setFeedTearMm(Number(e.target.value))}
-                      className="w-full accent-neutral-900 cursor-pointer"
+                      className="w-full accent-neutral-900 dark:accent-neutral-100 cursor-pointer"
                     />
 
-                    <div className="flex items-center gap-1 text-[10px] text-neutral-500">
+                    <div className="flex items-center gap-1 text-[10px] text-neutral-500 dark:text-neutral-400">
                       {[0, 5, 8, 12, 16].map((f) => (
                         <button
                           key={f}
                           onClick={() => setFeedTearMm(f)}
                           className={`px-1.5 py-0.5 rounded border cursor-pointer ${
-                            feedTearMm === f ? 'bg-neutral-900 text-white font-bold' : 'bg-white hover:bg-neutral-100'
+                            feedTearMm === f
+                              ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 border-neutral-900 dark:border-neutral-100 font-bold'
+                              : 'bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-700'
                           }`}
                         >
                           {f}mm
@@ -1541,12 +1632,12 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                   </div>
 
                   {/* Summary / Total Labels */}
-                  <div className="p-3 bg-white rounded-lg border border-neutral-200 flex flex-col justify-center space-y-1">
-                    <span className="text-[11px] text-neutral-500">Total a Imprimir:</span>
-                    <span className="text-sm font-bold text-neutral-900">
+                  <div className="p-3 bg-white dark:bg-neutral-900 rounded-lg border border-neutral-200 dark:border-neutral-800 flex flex-col justify-center space-y-1">
+                    <span className="text-[11px] text-neutral-500 dark:text-neutral-400">Total a Imprimir:</span>
+                    <span className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
                       {totalQueueCopies} etiquetas ({queue.length} modelos na fila)
                     </span>
-                    <span className="text-[10px] font-mono text-neutral-400">
+                    <span className="text-[10px] font-mono text-neutral-400 dark:text-neutral-500">
                       Comprimento estimado:{' '}
                       {Math.round(
                         ((project.heightMm * totalQueueCopies + gapMm * Math.max(0, totalQueueCopies - 1) + feedTearMm) / 10) * 10
@@ -1559,23 +1650,23 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
               {/* Queue Items List & Continuous Roll Strip Preview Split */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Left: Queue Items Management */}
-                <div className="border border-neutral-200 bg-white rounded-xl p-4 space-y-3">
-                  <div className="flex items-center justify-between border-b border-neutral-100 pb-2">
-                    <span className="text-xs font-semibold text-neutral-900">
+                <div className="border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-800/40 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between border-b border-neutral-100 dark:border-neutral-800 pb-2">
+                    <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
                       Itens na Fila ({queue.length})
                     </span>
-                    <span className="text-[11px] font-mono text-neutral-500">
+                    <span className="text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
                       {totalQueueCopies} cópias totais
                     </span>
                   </div>
 
                   {queue.length === 0 ? (
-                    <div className="p-8 text-center text-neutral-400 space-y-2">
+                    <div className="p-8 text-center text-neutral-400 dark:text-neutral-500 space-y-2">
                       <ListOrdered className="w-8 h-8 mx-auto stroke-1" />
                       <p className="text-xs">A fila de impressão está vazia.</p>
                       <button
                         onClick={handleAddCurrentToQueue}
-                        className="px-3 py-1.5 bg-neutral-900 text-white rounded-lg text-xs font-medium cursor-pointer"
+                        className="px-3 py-1.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 rounded-lg text-xs font-medium cursor-pointer"
                       >
                         Adicionar Design Atual
                       </button>
@@ -1585,17 +1676,17 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                       {queue.map((item, idx) => (
                         <div
                           key={item.id}
-                          className="p-2.5 rounded-lg border border-neutral-200 bg-neutral-50/60 hover:bg-neutral-50 flex items-center justify-between gap-2 text-xs"
+                          className="p-2.5 rounded-lg border border-neutral-200 dark:border-neutral-700/70 bg-neutral-50/60 dark:bg-neutral-900/70 hover:bg-neutral-50 dark:hover:bg-neutral-900 flex items-center justify-between gap-2 text-xs"
                         >
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <span className="w-5 h-5 rounded-full bg-neutral-200 text-neutral-700 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
+                            <span className="w-5 h-5 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
                               {idx + 1}
                             </span>
                             <div className="min-w-0">
-                              <span className="font-semibold text-neutral-900 block truncate">
+                              <span className="font-semibold text-neutral-900 dark:text-neutral-100 block truncate">
                                 {item.title}
                               </span>
-                              <span className="text-[10px] text-neutral-500 block truncate">
+                              <span className="text-[10px] text-neutral-500 dark:text-neutral-400 block truncate">
                                 {item.fieldValues
                                   ? Object.entries(item.fieldValues)
                                       .slice(0, 2)
@@ -1608,10 +1699,10 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
 
                           {/* Stepper for copies */}
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <div className="flex items-center border border-neutral-300 rounded bg-white">
+                            <div className="flex items-center border border-neutral-300 dark:border-neutral-700 rounded bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100">
                               <button
                                 onClick={() => handleUpdateQueueCopies(item.id, -1)}
-                                className="px-1.5 py-0.5 text-xs hover:bg-neutral-100 font-bold cursor-pointer"
+                                className="px-1.5 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-700 font-bold cursor-pointer"
                               >
                                 -
                               </button>
@@ -1620,7 +1711,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                               </span>
                               <button
                                 onClick={() => handleUpdateQueueCopies(item.id, 1)}
-                                className="px-1.5 py-0.5 text-xs hover:bg-neutral-100 font-bold cursor-pointer"
+                                className="px-1.5 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-700 font-bold cursor-pointer"
                               >
                                 +
                               </button>
@@ -1630,7 +1721,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                             <button
                               onClick={() => handleMoveQueueItem(idx, 'up')}
                               disabled={idx === 0}
-                              className="p-1 text-neutral-400 hover:text-neutral-800 disabled:opacity-20 cursor-pointer"
+                              className="p-1 text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 disabled:opacity-20 cursor-pointer"
                               title="Subir na fila"
                             >
                               <ArrowUp className="w-3.5 h-3.5" />
@@ -1638,7 +1729,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                             <button
                               onClick={() => handleMoveQueueItem(idx, 'down')}
                               disabled={idx === queue.length - 1}
-                              className="p-1 text-neutral-400 hover:text-neutral-800 disabled:opacity-20 cursor-pointer"
+                              className="p-1 text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 disabled:opacity-20 cursor-pointer"
                               title="Descer na fila"
                             >
                               <ArrowDown className="w-3.5 h-3.5" />
@@ -1647,7 +1738,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                             {/* Duplicate */}
                             <button
                               onClick={() => handleDuplicateQueueItem(idx)}
-                              className="p-1 text-neutral-400 hover:text-neutral-800 cursor-pointer"
+                              className="p-1 text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer"
                               title="Duplicar"
                             >
                               <Copy className="w-3.5 h-3.5" />
@@ -1656,7 +1747,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                             {/* Delete */}
                             <button
                               onClick={() => handleRemoveQueueItem(item.id)}
-                              className="p-1 text-neutral-400 hover:text-red-600 cursor-pointer"
+                              className="p-1 text-neutral-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                               title="Remover da fila"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1669,43 +1760,43 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                 </div>
 
                 {/* Right: Continuous Roll Strip Live Visualizer & Actions */}
-                <div className="border border-neutral-200 bg-white rounded-xl p-4 flex flex-col justify-between space-y-4">
+                <div className="border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-800/40 rounded-xl p-4 flex flex-col justify-between space-y-4">
                   <div>
-                    <div className="flex items-center justify-between border-b border-neutral-100 pb-2">
-                      <span className="text-xs font-semibold text-neutral-900 flex items-center gap-1.5">
-                        <Scissors className="w-3.5 h-3.5 text-neutral-600" />
+                    <div className="flex items-center justify-between border-b border-neutral-100 dark:border-neutral-800 pb-2">
+                      <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 flex items-center gap-1.5">
+                        <Scissors className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-400" />
                         Simulação do Rolo Contínuo ({gapMm}mm gap)
                       </span>
                       {isRenderingQueueStrip && (
-                        <span className="text-[10px] text-neutral-400 flex items-center gap-1">
+                        <span className="text-[10px] text-neutral-400 dark:text-neutral-500 flex items-center gap-1">
                           <RefreshCw className="w-3 h-3 animate-spin" /> Atualizando...
                         </span>
                       )}
                     </div>
 
                     {/* Strip Preview Container */}
-                    <div className="h-60 w-full bg-neutral-100 rounded-lg border border-neutral-200 p-3 flex items-center justify-center mt-3 overflow-y-auto">
+                    <div className="h-60 w-full bg-neutral-100 dark:bg-neutral-950 rounded-lg border border-neutral-200 dark:border-neutral-800 p-3 flex items-center justify-center mt-3 overflow-y-auto">
                       {queueStripPreviewUrl ? (
                         <div className="max-h-full flex flex-col items-center">
                           <img
                             src={queueStripPreviewUrl}
                             alt="Continuous Roll Strip"
-                            className="max-h-56 object-contain shadow-md rounded"
+                            className="max-h-56 object-contain shadow-md rounded bg-white"
                             style={{ imageRendering: 'pixelated' }}
                           />
                         </div>
                       ) : (
-                        <span className="text-xs text-neutral-400">Aguardando itens na fila...</span>
+                        <span className="text-xs text-neutral-400 dark:text-neutral-500">Aguardando itens na fila...</span>
                       )}
                     </div>
 
-                    <p className="text-[10px] text-neutral-500 mt-2 text-center">
+                    <p className="text-[10px] text-neutral-500 dark:text-neutral-400 mt-2 text-center">
                       As linhas tracejadas indicam os pontos de destaque com espaçamento de {gapMm}mm configurado.
                     </p>
                   </div>
 
                   {/* Actions for Queue Printing */}
-                  <div className="space-y-2 pt-2 border-t border-neutral-100">
+                  <div className="space-y-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
                     <button
                       onClick={handleBluetoothPrint}
                       disabled={isConnectingBt || queue.length === 0}
@@ -1721,20 +1812,20 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                       <button
                         onClick={handleDownloadRollStripPng}
                         disabled={queue.length === 0}
-                        className="py-2 px-3 rounded-lg border border-neutral-300 hover:border-neutral-900 bg-white hover:bg-neutral-50 text-neutral-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        className="py-2 px-3 rounded-lg border border-neutral-300 dark:border-neutral-700 hover:border-neutral-900 dark:hover:border-neutral-400 bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                         title="Baixar imagem contínua em formato vertical com os gaps calculados"
                       >
-                        <Download className="w-3.5 h-3.5 text-neutral-600" />
+                        <Download className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-400" />
                         Baixar Tira do Rolo
                       </button>
 
                       <button
                         onClick={handleDownloadQueueZip}
                         disabled={isGeneratingBatch || queue.length === 0}
-                        className="py-2 px-3 rounded-lg border border-neutral-300 hover:border-neutral-900 bg-white hover:bg-neutral-50 text-neutral-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        className="py-2 px-3 rounded-lg border border-neutral-300 dark:border-neutral-700 hover:border-neutral-900 dark:hover:border-neutral-400 bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                         title="Baixar arquivos de imagem individuais compactados em ZIP"
                       >
-                        <Archive className="w-3.5 h-3.5 text-neutral-600" />
+                        <Archive className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-400" />
                         {isGeneratingBatch ? 'Gerando ZIP...' : 'Baixar ZIP da Fila'}
                       </button>
                     </div>
@@ -1747,46 +1838,46 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
           {/* TAB 4: A4 Sheet Grid Print Configuration */}
           {activeTab === 'a4-sheet' && (
             <div className="space-y-6">
-              <div className="p-4 bg-neutral-50 border border-neutral-200 rounded-xl flex flex-wrap items-center justify-between gap-4">
+              <div className="p-4 bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200 dark:border-neutral-800 rounded-xl flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h4 className="text-xs font-semibold text-neutral-900">Grade de Etiquetas em Folha A4</h4>
-                  <p className="text-[11px] text-neutral-500">
+                  <h4 className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">Grade de Etiquetas em Folha A4</h4>
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
                     Repete sua etiqueta em uma folha A4 comum para recortar com tesoura ou guilhotina
                   </p>
                 </div>
 
                 <div className="flex items-center gap-4 text-xs">
                   <div>
-                    <label className="text-neutral-600 mr-2">Colunas:</label>
+                    <label className="text-neutral-600 dark:text-neutral-300 mr-2">Colunas:</label>
                     <input
                       type="number"
                       min={1}
                       max={6}
                       value={a4Cols}
-                      onChange={(e) => setA4Cols(Number(e.target.value) || 1)}
-                      className="w-14 px-2 py-1 border border-neutral-300 rounded font-mono text-center"
+                      onChange={(e) => setA4Cols(Math.max(1, Math.min(6, Number(e.target.value) || 1)))}
+                      className="w-14 px-2 py-1 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-neutral-700 rounded font-mono text-center"
                     />
                   </div>
 
                   <div>
-                    <label className="text-neutral-600 mr-2">Linhas:</label>
+                    <label className="text-neutral-600 dark:text-neutral-300 mr-2">Linhas:</label>
                     <input
                       type="number"
                       min={1}
                       max={12}
                       value={a4Rows}
-                      onChange={(e) => setA4Rows(Number(e.target.value) || 1)}
-                      className="w-14 px-2 py-1 border border-neutral-300 rounded font-mono text-center"
+                      onChange={(e) => setA4Rows(Math.max(1, Math.min(12, Number(e.target.value) || 1)))}
+                      className="w-14 px-2 py-1 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-neutral-700 rounded font-mono text-center"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Printable sheet container preview */}
-              <div className="border border-neutral-200 rounded-xl p-4 bg-white flex flex-col items-center">
+              <div className="border border-neutral-200 dark:border-neutral-800 rounded-xl p-4 bg-neutral-100/70 dark:bg-neutral-950 flex flex-col items-center">
                 <div
                   ref={printBatchContainerRef}
-                  className="bg-white border border-neutral-300 shadow-sm p-4 print-target"
+                  className="bg-white border border-neutral-300 dark:border-neutral-700 shadow-sm p-4 print-target"
                   style={{
                     display: 'grid',
                     gridTemplateColumns: `repeat(${a4Cols}, 1fr)`,
@@ -1816,7 +1907,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                 <div className="mt-4 flex items-center gap-3">
                   <button
                     onClick={handleBrowserPrint}
-                    className="py-2.5 px-6 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold shadow-xs flex items-center gap-2 transition-colors cursor-pointer"
+                    className="py-2.5 px-6 rounded-lg bg-neutral-900 dark:bg-neutral-100 hover:bg-neutral-800 dark:hover:bg-neutral-200 text-white dark:text-neutral-900 text-xs font-semibold shadow-xs flex items-center gap-2 transition-colors cursor-pointer"
                   >
                     <Printer className="w-4 h-4" />
                     Imprimir Folha A4 ({a4Cols * a4Rows} etiquetas) (Ctrl + P)
@@ -1828,14 +1919,14 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-3 bg-neutral-50 border-t border-neutral-200 text-xs text-neutral-500">
+        <div className="flex items-center justify-between px-6 py-3 bg-neutral-50 dark:bg-neutral-950/60 border-t border-neutral-200 dark:border-neutral-800 text-xs text-neutral-500 dark:text-neutral-400">
           <span>
             {project.widthMm} × {project.heightMm} mm · {getShapeInfo(project.shape).name}
             {activeTab === 'queue' && ` · Fila: ${totalQueueCopies} etiquetas`}
             {activeTab === 'batch-csv' && csvRows.length > 0 && ` · Lote: ${csvRows.length} etiquetas`}
             {activeTab === 'thermal' && copiesCount > 1 && ` · ${copiesCount} cópias`}
           </span>
-          <button onClick={onClose} className="hover:text-neutral-900 font-medium cursor-pointer">
+          <button onClick={onClose} className="hover:text-neutral-900 dark:hover:text-neutral-100 font-medium cursor-pointer">
             Fechar
           </button>
         </div>
@@ -1844,26 +1935,26 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
       {/* Lightbox / In-App Image Viewer Modal */}
       {isImageViewerOpen && (
         <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-neutral-200 bg-neutral-50">
+          <div className="relative w-full max-w-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950/60">
               <div className="flex items-center gap-2">
-                <span className="font-semibold text-xs text-neutral-900">
+                <span className="font-semibold text-xs text-neutral-900 dark:text-neutral-100">
                   Visualização em Alta Resolução ({exportDpi} DPI)
                 </span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-neutral-200 font-mono text-neutral-700">
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-800 font-mono text-neutral-700 dark:text-neutral-300">
                   {project.widthMm} × {project.heightMm} mm
                 </span>
               </div>
               <button
                 onClick={() => setIsImageViewerOpen(false)}
-                className="p-1.5 text-neutral-400 hover:text-neutral-700 rounded-lg hover:bg-neutral-200 transition-colors cursor-pointer"
+                className="p-1.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 rounded-lg hover:bg-neutral-200 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 p-6 overflow-auto bg-neutral-100 flex items-center justify-center min-h-[280px]">
-              <div className="bg-white p-3 rounded-xl shadow-lg border border-neutral-300 max-w-full flex items-center justify-center">
+            <div className="flex-1 p-6 overflow-auto bg-neutral-100 dark:bg-neutral-950 flex items-center justify-center min-h-[280px]">
+              <div className="bg-white p-3 rounded-xl shadow-lg border border-neutral-300 dark:border-neutral-700 max-w-full flex items-center justify-center">
                 <img
                   src={previewDataUrl}
                   alt="Etiqueta em Alta Resolução"
@@ -1873,16 +1964,16 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
               </div>
             </div>
 
-            <div className="px-5 py-3 border-t border-neutral-200 bg-white flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] text-neutral-500">
+            <div className="px-5 py-3 border-t border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
                 💡 Clique com botão direito na imagem para <strong>"Salvar imagem como..."</strong> ou <strong>"Copiar imagem"</strong>
               </p>
               <div className="flex items-center gap-2">
                 <button
                   onClick={handleCopyToClipboard}
-                  className="px-3 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Copy className="w-3.5 h-3.5 text-purple-600" />
+                  <Copy className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
                   Copiar Imagem
                 </button>
                 <button
@@ -1894,7 +1985,7 @@ export const PrintAndExportModal: React.FC<PrintAndExportModalProps> = ({
                 </button>
                 <button
                   onClick={handleDownloadSinglePng}
-                  className="px-3 py-1.5 bg-neutral-900 hover:bg-black text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 bg-neutral-900 dark:bg-neutral-100 hover:bg-black dark:hover:bg-neutral-200 text-white dark:text-neutral-900 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Baixar PNG

@@ -139,9 +139,9 @@ export function createLabelShapePath(
     }
 
     case 'badge': {
-      // Arch / Crest: Semicircular dome at top, straight vertical sides, rounded bottom
-      const r = Math.max(0, Math.min(cornerRadiusPx || 4, widthPx / 4));
-      const archH = widthPx / 2; // radius of top arch
+      // Arch / Crest: Semicircular/elliptical dome at top, straight vertical sides, rounded bottom
+      const r = Math.max(0, Math.min(cornerRadiusPx || 4, widthPx / 4, heightPx / 4));
+      const archH = Math.max(1, Math.min(widthPx / 2, heightPx * 0.55));
       const cx = widthPx / 2;
 
       ctx.moveTo(widthPx, archH);
@@ -150,8 +150,8 @@ export function createLabelShapePath(
       ctx.lineTo(r, heightPx);
       ctx.arcTo(0, heightPx, 0, heightPx - r, r);
       ctx.lineTo(0, archH);
-      // Top arch
-      ctx.arc(cx, archH, cx, Math.PI, 0, false);
+      // Top arch (elliptical when label is wider than tall)
+      ctx.ellipse(cx, archH, cx, archH, 0, Math.PI, 0, false);
       break;
     }
 

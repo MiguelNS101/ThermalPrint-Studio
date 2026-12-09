@@ -44,10 +44,11 @@ import { LayerPanel } from './LayerPanel';
 import { GoogleFontsModal } from './GoogleFontsModal';
 import { loadGoogleFont } from '../utils/googleFonts';
 import { getShapeInfo } from '../utils/shapeRenderer';
+import { buildSafeSvgDataUrl } from '../utils/labelRenderer';
 
 interface PropertiesPanelProps {
   onOpenImageSettings?: () => void;
-  onOpenElementLibrary?: () => void;
+  onOpenElementLibrary?: (tab?: 'icons' | 'borders') => void;
   onOpenFormatSelector?: () => void;
   isMobile?: boolean;
   initialTab?: 'properties' | 'layers';
@@ -143,20 +144,20 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   };
 
   const containerClasses = isMobile
-    ? 'w-full h-full bg-white flex flex-col text-xs overflow-hidden select-none'
-    : 'hidden md:flex w-72 bg-white border-l border-neutral-200 flex-col shrink-0 text-xs overflow-hidden z-10 select-none';
+    ? 'w-full h-full bg-white dark:bg-neutral-900 flex flex-col text-xs overflow-hidden select-none transition-colors'
+    : 'hidden md:flex w-72 bg-white dark:bg-neutral-900 border-l border-neutral-200 dark:border-neutral-800 flex-col shrink-0 text-xs overflow-hidden z-10 select-none transition-colors';
 
   return (
     <aside className={containerClasses}>
       {/* Top Segmented Tabs: Propriedades vs Camadas */}
-      <div className="flex items-center border-b border-neutral-200 bg-neutral-50/70 p-1.5 shrink-0 gap-1.5">
+      <div className="flex items-center border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-950/60 p-1.5 shrink-0 gap-1.5">
         <button
           type="button"
           onClick={() => setActiveTab('properties')}
           className={`flex-1 py-2 sm:py-1.5 rounded-md transition-all flex items-center justify-center gap-1.5 text-xs cursor-pointer min-h-[38px] ${
             activeTab === 'properties'
-              ? 'bg-white text-neutral-900 shadow-2xs font-semibold'
-              : 'text-neutral-500 hover:text-neutral-800'
+              ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 shadow-2xs font-semibold'
+              : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'
           }`}
         >
           <SlidersHorizontal className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
@@ -168,8 +169,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           onClick={() => setActiveTab('layers')}
           className={`flex-1 py-2 sm:py-1.5 rounded-md transition-all flex items-center justify-center gap-1.5 text-xs cursor-pointer min-h-[38px] ${
             activeTab === 'layers'
-              ? 'bg-white text-neutral-900 shadow-2xs font-semibold'
-              : 'text-neutral-500 hover:text-neutral-800'
+              ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 shadow-2xs font-semibold'
+              : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'
           }`}
         >
           <Layers className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
@@ -180,7 +181,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-neutral-400 hover:text-neutral-700 hover:bg-neutral-200 rounded-lg transition-colors cursor-pointer min-w-[38px] min-h-[38px] flex items-center justify-center"
+            className="p-2 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-800 rounded-lg transition-colors cursor-pointer min-w-[38px] min-h-[38px] flex items-center justify-center"
             title="Fechar"
             aria-label="Fechar painel"
           >
@@ -200,36 +201,36 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             /* General Label Properties when no element is selected */
             <div className="space-y-5">
               <div>
-                <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-2">
+                <span className="text-[10px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-wider block mb-2">
                   Propriedades da Etiqueta
                 </span>
-                <label className="block text-neutral-600 mb-1 font-medium">Nome do Projeto</label>
+                <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Nome do Projeto</label>
                 <input
                   type="text"
                   value={project.name}
                   onChange={(e) => setProjectName(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-neutral-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-neutral-900"
+                  className="w-full px-2.5 py-1.5 border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:outline-none focus:ring-1 focus:ring-neutral-900 dark:focus:ring-neutral-400"
                 />
               </div>
 
               {/* Dimension Summary & Change button */}
-              <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200 space-y-2">
+              <div className="p-3 bg-neutral-50 dark:bg-neutral-800/60 rounded-xl border border-neutral-200 dark:border-neutral-800 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-neutral-800">Dimensões Atuais</span>
-                  <span className="font-mono text-neutral-600 font-medium">
+                  <span className="font-semibold text-neutral-800 dark:text-neutral-100">Dimensões Atuais</span>
+                  <span className="font-mono text-neutral-600 dark:text-neutral-300 font-medium">
                     {project.widthMm} × {project.heightMm} mm
                   </span>
                 </div>
-                <div className="text-[11px] text-neutral-600 flex items-center justify-between">
-                  <span>Corte: <strong>{getShapeInfo(project.shape).name}</strong></span>
+                <div className="text-[11px] text-neutral-600 dark:text-neutral-400 flex items-center justify-between">
+                  <span>Corte: <strong className="text-neutral-800 dark:text-neutral-200">{getShapeInfo(project.shape).name}</strong></span>
                   {project.cornerRadiusMm ? (
-                    <span className="font-mono text-neutral-400">Raio {project.cornerRadiusMm}mm</span>
+                    <span className="font-mono text-neutral-400 dark:text-neutral-500">Raio {project.cornerRadiusMm}mm</span>
                   ) : null}
                 </div>
                 <button
                   type="button"
                   onClick={onOpenFormatSelector}
-                  className="w-full mt-2 py-1.5 px-3 bg-white border border-neutral-300 hover:border-neutral-900 rounded-lg text-neutral-800 font-medium text-xs transition-colors cursor-pointer"
+                  className="w-full mt-2 py-1.5 px-3 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 hover:border-neutral-900 dark:hover:border-neutral-400 rounded-lg text-neutral-800 dark:text-neutral-100 font-medium text-xs transition-colors cursor-pointer"
                 >
                   Alterar Tamanho do Papel
                 </button>
@@ -237,24 +238,24 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
               {/* Quick Tools */}
               <div className="space-y-2">
-                <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block">
+                <span className="text-[10px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-wider block">
                   Otimização Automática
                 </span>
                 <button
                   type="button"
                   onClick={autoArrangeElements}
-                  className="w-full py-2 px-3 bg-neutral-900 hover:bg-neutral-800 text-white rounded-lg font-medium text-xs shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2 px-3 bg-neutral-900 dark:bg-neutral-100 hover:bg-neutral-800 dark:hover:bg-white text-white dark:text-neutral-900 rounded-lg font-medium text-xs shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-blue-300" />
+                  <Sparkles className="w-3.5 h-3.5 text-blue-300 dark:text-blue-600" />
                   Auto-Organizar Layout
                 </button>
-                <p className="text-[10px] text-neutral-400 leading-tight">
+                <p className="text-[10px] text-neutral-400 dark:text-neutral-500 leading-tight">
                   Alinha e distribui o cabeçalho, textos e códigos de barra para aproveitar o espaço térmico
                 </p>
               </div>
 
               {/* Global Monochrome & Thermal Filter Tools */}
-              <div className="p-3 bg-neutral-900 text-white rounded-xl space-y-3 shadow-sm border border-neutral-800">
+              <div className="p-3 bg-neutral-900 dark:bg-neutral-950 text-white rounded-xl space-y-3 shadow-sm border border-neutral-800">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     <Contrast className="w-4 h-4 text-amber-400" />
@@ -395,7 +396,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
               {/* Background Color */}
               <div>
-                <label className="block text-neutral-600 mb-1.5 font-medium">Cor de Fundo da Etiqueta</label>
+                <label className="block text-neutral-600 dark:text-neutral-300 mb-1.5 font-medium">Cor de Fundo da Etiqueta</label>
                 <div className="flex items-center gap-2">
                   {['#ffffff', '#f8fafc', '#000000'].map((color) => (
                     <button
@@ -405,7 +406,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       className={`w-7 h-7 rounded-full border-2 transition-transform cursor-pointer ${
                         project.bgColor === color
                           ? 'scale-110 border-blue-600 ring-1 ring-blue-600'
-                          : 'border-neutral-300'
+                          : 'border-neutral-300 dark:border-neutral-600'
                       }`}
                       style={{ backgroundColor: color }}
                     />
@@ -414,10 +415,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </div>
 
               {/* Visual Grid Controls (Dots / Bolinhas) */}
-              <div className="pt-3 border-t border-neutral-100 space-y-2">
+              <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800 space-y-2">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 font-semibold text-xs text-neutral-800">
-                    <Grid3X3 className="w-3.5 h-3.5 text-neutral-500" />
+                  <div className="flex items-center gap-1.5 font-semibold text-xs text-neutral-800 dark:text-neutral-200">
+                    <Grid3X3 className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
                     <span>Grade de Pontos (Bolinhas)</span>
                   </div>
                   <button
@@ -425,8 +426,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     onClick={() => setShowGrid(!showGrid)}
                     className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 ${
                       showGrid
-                        ? 'bg-blue-100 text-blue-800'
-                        : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
+                        ? 'bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-300'
+                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-700'
                     }`}
                   >
                     {showGrid ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
@@ -434,13 +435,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   </button>
                 </div>
 
-                <p className="text-[10px] text-neutral-500 leading-tight">
+                <p className="text-[10px] text-neutral-500 dark:text-neutral-400 leading-tight">
                   As bolinhas servem apenas como referência de alinhamento no editor e <strong>nunca aparecem no PNG exportado ou na impressão</strong>.
                 </p>
 
                 {showGrid && (
                   <div className="flex items-center gap-1.5 pt-1">
-                    <span className="text-[10px] text-neutral-500">Espaçamento:</span>
+                    <span className="text-[10px] text-neutral-500 dark:text-neutral-400">Espaçamento:</span>
                     {[1, 2, 5].map((step) => (
                       <button
                         key={step}
@@ -448,8 +449,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                         onClick={() => setGridSizeMm(step)}
                         className={`px-2 py-0.5 rounded text-[10px] font-mono font-medium transition-colors cursor-pointer ${
                           gridSizeMm === step
-                            ? 'bg-neutral-900 text-white'
-                            : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
+                            ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900'
+                            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
                         }`}
                       >
                         {step}mm
@@ -460,17 +461,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </div>
 
               {/* Shortcut to view layers */}
-              <div className="pt-2 border-t border-neutral-100">
+              <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800">
                 <button
                   type="button"
                   onClick={() => setActiveTab('layers')}
-                  className="w-full py-2 px-3 bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 rounded-lg text-neutral-700 font-medium flex items-center justify-between cursor-pointer"
+                  className="w-full py-2 px-3 bg-neutral-50 dark:bg-neutral-800/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg text-neutral-700 dark:text-neutral-200 font-medium flex items-center justify-between cursor-pointer"
                 >
                   <span className="flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5 text-neutral-500" />
+                    <Layers className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
                     Gerenciar Camadas
                   </span>
-                  <span className="text-neutral-400 font-mono text-[10px]">{project.elements.length} itens</span>
+                  <span className="text-neutral-400 dark:text-neutral-500 font-mono text-[10px]">{project.elements.length} itens</span>
                 </button>
               </div>
             </div>
@@ -478,12 +479,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             /* Properties for Selected Element */
             <div className="space-y-4">
               {/* Top Header of Selected Element */}
-              <div className="flex items-center justify-between pb-2 border-b border-neutral-100">
-                <span className="font-semibold text-neutral-900 capitalize flex items-center gap-1.5">
-                  {selectedElement.type === 'text' && <Type className="w-4 h-4 text-blue-600" />}
-                  {selectedElement.type === 'image' && <Sliders className="w-4 h-4 text-blue-600" />}
-                  {selectedElement.type === 'icon' && <Palette className="w-4 h-4 text-blue-600" />}
-                  {selectedElement.type === 'border' && <Sparkles className="w-4 h-4 text-blue-600" />}
+              <div className="flex items-center justify-between pb-2 border-b border-neutral-100 dark:border-neutral-800">
+                <span className="font-semibold text-neutral-900 dark:text-neutral-100 capitalize flex items-center gap-1.5">
+                  {selectedElement.type === 'text' && <Type className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
+                  {selectedElement.type === 'image' && <Sliders className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
+                  {selectedElement.type === 'icon' && <Palette className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
+                  {selectedElement.type === 'border' && <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
                   {selectedElement.type}
                 </span>
 
@@ -492,7 +493,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     type="button"
                     onClick={() => updateElement(selectedElement.id, { locked: !selectedElement.locked })}
                     className={`p-1 rounded transition-colors cursor-pointer ${
-                      selectedElement.locked ? 'text-amber-600 bg-amber-50' : 'text-neutral-400 hover:text-neutral-700'
+                      selectedElement.locked
+                        ? 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60'
+                        : 'text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
                     }`}
                     title={selectedElement.locked ? 'Desbloquear elemento' : 'Bloquear elemento'}
                   >
@@ -502,7 +505,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => duplicateElement(selectedElement.id)}
-                    className="p-1 text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
+                    className="p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded transition-colors cursor-pointer"
                     title="Duplicar"
                   >
                     <Copy className="w-3.5 h-3.5" />
@@ -511,7 +514,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => removeElement(selectedElement.id)}
-                    className="p-1 text-neutral-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                    className="p-1 text-neutral-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded transition-colors cursor-pointer"
                     title="Excluir"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -523,22 +526,22 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               {selectedElement.type === 'text' && (
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-neutral-600 mb-1 font-medium">Conteúdo do Texto</label>
+                    <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Conteúdo do Texto</label>
                     <textarea
                       rows={2}
                       value={(selectedElement as TextElement).text}
                       onChange={(e) => updateElement(selectedElement.id, { text: e.target.value })}
-                      className="w-full px-2.5 py-1.5 border border-neutral-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-neutral-900 font-sans"
+                      className="w-full px-2.5 py-1.5 border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:outline-none focus:ring-1 focus:ring-neutral-900 dark:focus:ring-neutral-400 font-sans"
                     />
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-neutral-600 font-medium">Família da Fonte</label>
+                      <label className="text-neutral-600 dark:text-neutral-300 font-medium">Família da Fonte</label>
                       <button
                         type="button"
                         onClick={() => setIsGoogleFontsOpen(true)}
-                        className="text-[10px] text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1 cursor-pointer hover:underline"
+                        className="text-[10px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 font-medium flex items-center gap-1 cursor-pointer hover:underline"
                         title="Buscar e carregar qualquer fonte do catálogo do Google Fonts"
                       >
                         <Sparkles className="w-3 h-3 text-amber-500" />
@@ -554,7 +557,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                           await loadGoogleFont(val);
                           updateElement(selectedElement.id, { fontFamily: val });
                         }}
-                        className="flex-1 px-2 py-1.5 border border-neutral-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-neutral-900 bg-white"
+                        className="flex-1 px-2 py-1.5 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-neutral-900 dark:focus:ring-neutral-400 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100"
                       >
                         {FONT_OPTIONS.map((f) => (
                           <option key={f.id} value={f.id}>
@@ -580,29 +583,35 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => setIsGoogleFontsOpen(true)}
-                        className="p-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 rounded-lg border border-neutral-200 transition-colors cursor-pointer"
+                        className="p-1.5 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-200 rounded-lg border border-neutral-200 dark:border-neutral-700 transition-colors cursor-pointer"
                         title="Abrir catálogo do Google Fonts (60+ fontes)"
                       >
-                        <Type className="w-4 h-4 text-blue-600" />
+                        <Type className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                       </button>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-neutral-600 mb-1 font-medium">Tamanho (pt)</label>
+                      <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Tamanho (pt)</label>
                       <input
                         type="number"
                         min={4}
                         max={60}
+                        step={0.5}
                         value={(selectedElement as TextElement).fontSize}
-                        onChange={(e) => updateElement(selectedElement.id, { fontSize: Number(e.target.value) || 8 })}
-                        className="w-full px-2 py-1 border border-neutral-200 rounded-lg font-mono"
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (Number.isFinite(v) && v >= 1) {
+                            updateElement(selectedElement.id, { fontSize: Math.min(120, v) });
+                          }
+                        }}
+                        className="w-full px-2 py-1 border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg font-mono"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-neutral-600 mb-1 font-medium">Estilo</label>
+                      <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Estilo</label>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
@@ -614,8 +623,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                           }
                           className={`p-1.5 rounded border cursor-pointer ${
                             (selectedElement as TextElement).fontWeight === 'bold'
-                              ? 'bg-neutral-900 text-white'
-                              : 'border-neutral-200 hover:bg-neutral-50'
+                              ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 border-neutral-900 dark:border-neutral-100'
+                              : 'border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800'
                           }`}
                           title="Negrito"
                         >
@@ -631,8 +640,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                           }
                           className={`p-1.5 rounded border cursor-pointer ${
                             (selectedElement as TextElement).fontStyle === 'italic'
-                              ? 'bg-neutral-900 text-white'
-                              : 'border-neutral-200 hover:bg-neutral-50'
+                              ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 border-neutral-900 dark:border-neutral-100'
+                              : 'border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800'
                           }`}
                           title="Itálico"
                         >
@@ -643,7 +652,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-neutral-600 mb-1 font-medium">Alinhamento</label>
+                    <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Alinhamento</label>
                     <div className="grid grid-cols-3 gap-1">
                       {[
                         { id: 'left', icon: AlignLeft },
@@ -658,8 +667,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                             onClick={() => updateElement(selectedElement.id, { textAlign: al.id as any })}
                             className={`py-1 rounded border flex items-center justify-center cursor-pointer ${
                               (selectedElement as TextElement).textAlign === al.id
-                                ? 'bg-neutral-900 text-white'
-                                : 'border-neutral-200 hover:bg-neutral-50'
+                                ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 border-neutral-900 dark:border-neutral-100'
+                                : 'border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800'
                             }`}
                           >
                             <Icon className="w-3.5 h-3.5" />
@@ -668,14 +677,46 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       })}
                     </div>
                   </div>
+
+                  <div>
+                    <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Cor do Texto</label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={(selectedElement as TextElement).color || '#000000'}
+                        onChange={(e) => updateElement(selectedElement.id, { color: e.target.value })}
+                        className="w-7 h-7 rounded border border-neutral-300 dark:border-neutral-600 cursor-pointer p-0.5 bg-white dark:bg-neutral-800"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        {[
+                          { col: '#000000', label: 'Preto Puro' },
+                          { col: '#ffffff', label: 'Branco' },
+                          { col: '#404040', label: 'Cinza Escuro' },
+                        ].map((c) => (
+                          <button
+                            key={c.col}
+                            type="button"
+                            title={c.label}
+                            onClick={() => updateElement(selectedElement.id, { color: c.col })}
+                            className={`w-6 h-6 rounded-full border border-neutral-300 dark:border-neutral-600 transition-transform cursor-pointer ${
+                              (selectedElement as TextElement).color === c.col
+                                ? 'scale-110 ring-2 ring-blue-500'
+                                : 'hover:scale-105'
+                            }`}
+                            style={{ backgroundColor: c.col }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
 
               {/* 2. IMAGE Element */}
               {selectedElement.type === 'image' && (
                 <div className="space-y-3">
-                  <div className="p-3 bg-neutral-50 rounded-lg border border-neutral-200 text-neutral-600 space-y-2">
-                    <span className="font-semibold block text-neutral-900">Configurações Térmicas da Imagem</span>
+                  <div className="p-3 bg-neutral-50 dark:bg-neutral-800/60 rounded-lg border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 space-y-2">
+                    <span className="font-semibold block text-neutral-900 dark:text-neutral-100">Configurações Térmicas da Imagem</span>
                     <div className="text-[11px]">
                       Modo: <span className="font-mono">{(selectedElement as ImageElement).ditherMode}</span>
                     </div>
@@ -683,7 +724,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       <button
                         type="button"
                         onClick={onOpenImageSettings}
-                        className="w-full py-1.5 px-3 bg-white border border-neutral-300 hover:border-neutral-900 rounded-lg text-neutral-900 font-medium text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="w-full py-1.5 px-3 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-600 hover:border-neutral-900 dark:hover:border-neutral-400 rounded-lg text-neutral-900 dark:text-neutral-100 font-medium text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Sliders className="w-3.5 h-3.5" /> Ajustar Limiar / Dithering
                       </button>
@@ -696,24 +737,24 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               {selectedElement.type === 'barcode' && (
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-neutral-600 mb-1 font-medium">Dados do Código de Barras</label>
+                    <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Dados do Código de Barras</label>
                     <input
                       type="text"
                       value={(selectedElement as BarcodeElement).data}
                       onChange={(e) => updateElement(selectedElement.id, { data: e.target.value })}
-                      className="w-full px-2.5 py-1.5 border border-neutral-200 rounded-lg font-mono focus:outline-none focus:ring-1 focus:ring-neutral-900"
+                      className="w-full px-2.5 py-1.5 border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg font-mono focus:outline-none focus:ring-1 focus:ring-neutral-900 dark:focus:ring-neutral-400"
                       placeholder="789123456789"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-neutral-600 mb-1 font-medium">Padrão / Formato</label>
+                    <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Padrão / Formato</label>
                     <select
                       value={(selectedElement as BarcodeElement).format}
                       onChange={(e) =>
                         updateElement(selectedElement.id, { format: e.target.value as BarcodeFormat })
                       }
-                      className="w-full px-2 py-1.5 border border-neutral-200 rounded-lg bg-white"
+                      className="w-full px-2 py-1.5 border border-neutral-200 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100"
                     >
                       <option value="CODE128">CODE 128 (Universal)</option>
                       <option value="EAN13">EAN-13 (Comércio / Varejo)</option>
@@ -728,9 +769,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       type="checkbox"
                       checked={(selectedElement as BarcodeElement).showText}
                       onChange={(e) => updateElement(selectedElement.id, { showText: e.target.checked })}
-                      className="rounded border-neutral-300 accent-neutral-900 w-3.5 h-3.5"
+                      className="rounded border-neutral-300 dark:border-neutral-600 accent-neutral-900 dark:accent-blue-500 w-3.5 h-3.5"
                     />
-                    <span className="text-neutral-700">Mostrar números legíveis abaixo</span>
+                    <span className="text-neutral-700 dark:text-neutral-300">Mostrar números legíveis abaixo</span>
                   </label>
                 </div>
               )}
@@ -739,18 +780,18 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               {selectedElement.type === 'qrcode' && (
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-neutral-600 mb-1 font-medium">Conteúdo / Link / Chave Pix</label>
+                    <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Conteúdo / Link / Chave Pix</label>
                     <input
                       type="text"
                       value={(selectedElement as QrCodeElement).data}
                       onChange={(e) => updateElement(selectedElement.id, { data: e.target.value })}
-                      className="w-full px-2.5 py-1.5 border border-neutral-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-neutral-900 font-mono"
+                      className="w-full px-2.5 py-1.5 border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-lg focus:outline-none focus:ring-1 focus:ring-neutral-900 dark:focus:ring-neutral-400 font-mono"
                       placeholder="https://suapagina.com ou Pix"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-neutral-600 mb-1 font-medium">Correção de Erro (ECL)</label>
+                    <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Correção de Erro (ECL)</label>
                     <select
                       value={(selectedElement as QrCodeElement).errorCorrectionLevel}
                       onChange={(e) =>
@@ -758,7 +799,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                           errorCorrectionLevel: e.target.value as 'L' | 'M' | 'Q' | 'H',
                         })
                       }
-                      className="w-full px-2 py-1.5 border border-neutral-200 rounded-lg bg-white"
+                      className="w-full px-2 py-1.5 border border-neutral-200 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100"
                     >
                       <option value="L">L (Baixa - 7% recuperação)</option>
                       <option value="M">M (Média - 15% recuperação)</option>
@@ -774,12 +815,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 <div className="space-y-3">
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-neutral-600 font-medium">Estilo da Moldura</label>
+                      <label className="text-neutral-600 dark:text-neutral-300 font-medium">Estilo da Moldura</label>
                       {onOpenElementLibrary && (
                         <button
                           type="button"
-                          onClick={onOpenElementLibrary}
-                          className="text-[10px] text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1 cursor-pointer hover:underline"
+                          onClick={() => onOpenElementLibrary('borders')}
+                          className="text-[10px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 font-medium flex items-center gap-1 cursor-pointer hover:underline"
                         >
                           Galeria de Molduras
                         </button>
@@ -790,7 +831,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       onChange={(e) =>
                         updateElement(selectedElement.id, { borderStyle: e.target.value as any })
                       }
-                      className="w-full px-2 py-1.5 border border-neutral-200 rounded-lg bg-white"
+                      className="w-full px-2 py-1.5 border border-neutral-200 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100"
                     >
                       <option value="solid">Linha Sólida Nítida</option>
                       <option value="double">Dupla Clássica Elegante</option>
@@ -798,18 +839,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       <option value="dotted">Pontilhada Delicada</option>
                       <option value="stitch">Costura / Pesponto Têxtil</option>
                       <option value="industrial">Industrial Chanfrada & Rebites</option>
-                      <option value="vintage">Ornamental / Art Déco</option>
+                      <option value="vintage">Ornamental / Art Déco Clássico</option>
+                      <option value="art-deco">Art Déco 1920 (Degraus)</option>
                       <option value="scalloped">Confeitaria / Ondulada</option>
                       <option value="ticket">Ticket / Ingresso com Picote</option>
+                      <option value="coupon">Cupom / Voucher Recortável</option>
+                      <option value="receipt-tear">Recibo Térmico Serrilhado</option>
                       <option value="certificate">Certificado & Diploma</option>
                       <option value="floral">Florais & Arabescos</option>
+                      <option value="diamond-chain">Corrente de Diamantes</option>
+                      <option value="corner-brackets">Cantoneiras Tech (Mira)</option>
+                      <option value="hazard">Faixa de Perigo / Segurança</option>
+                      <option value="bar-frame">Barras Logística / Farmácia</option>
                       <option value="sawtooth">Dentes de Serra / Lacre Void</option>
                       <option value="postage">Selo Postal Filatélico</option>
                     </select>
                   </div>
 
                   <div>
-                    <div className="flex justify-between text-neutral-600 mb-1">
+                    <div className="flex justify-between text-neutral-600 dark:text-neutral-300 mb-1">
                       <span>Espessura da linha</span>
                       <span className="font-mono">{(selectedElement as BorderElement).strokeWidth} mm</span>
                     </div>
@@ -820,12 +868,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       step={0.1}
                       value={(selectedElement as BorderElement).strokeWidth}
                       onChange={(e) => updateElement(selectedElement.id, { strokeWidth: Number(e.target.value) })}
-                      className="w-full accent-neutral-900"
+                      className="w-full accent-neutral-900 dark:accent-blue-500"
                     />
                   </div>
 
                   <div>
-                    <div className="flex justify-between text-neutral-600 mb-1">
+                    <div className="flex justify-between text-neutral-600 dark:text-neutral-300 mb-1">
                       <span>Margem interna (Padding)</span>
                       <span className="font-mono">{(selectedElement as BorderElement).padding} mm</span>
                     </div>
@@ -836,7 +884,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       step={0.5}
                       value={(selectedElement as BorderElement).padding}
                       onChange={(e) => updateElement(selectedElement.id, { padding: Number(e.target.value) })}
-                      className="w-full accent-neutral-900"
+                      className="w-full accent-neutral-900 dark:accent-blue-500"
                     />
                   </div>
                 </div>
@@ -847,33 +895,35 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 <div className="space-y-3">
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-neutral-600 font-medium">Ícone Selecionado</label>
+                      <label className="text-neutral-600 dark:text-neutral-300 font-medium">Ícone Selecionado</label>
                       {onOpenElementLibrary && (
                         <button
                           type="button"
-                          onClick={onOpenElementLibrary}
-                          className="text-[10px] text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1 cursor-pointer hover:underline"
+                          onClick={() => onOpenElementLibrary('icons')}
+                          className="text-[10px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 font-medium flex items-center gap-1 cursor-pointer hover:underline"
                         >
                           Trocar na Galeria
                         </button>
                       )}
                     </div>
-                    <div className="p-2.5 bg-neutral-50 border border-neutral-200 rounded-lg flex items-center gap-2">
-                      <div className="w-8 h-8 bg-white rounded border border-neutral-200 flex items-center justify-center p-1 shrink-0">
-                        <svg
-                          viewBox="0 0 24 24"
-                          className="w-6 h-6 text-neutral-900"
-                          style={{ color: (selectedElement as IconElement).color || '#000000' }}
-                          dangerouslySetInnerHTML={{
-                            __html: ((selectedElement as IconElement).svgContent || '').replace(/currentColor/g, (selectedElement as IconElement).color || '#000000'),
-                          }}
+                    <div className="p-2.5 bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-lg flex items-center gap-2">
+                      <div className="w-8 h-8 bg-white rounded border border-neutral-200 dark:border-neutral-600 flex items-center justify-center p-1 shrink-0 overflow-hidden">
+                        <img
+                          src={buildSafeSvgDataUrl(
+                            (selectedElement as IconElement).svgContent,
+                            (selectedElement as IconElement).color || '#000000',
+                            48,
+                            48
+                          )}
+                          alt={(selectedElement as IconElement).iconId || 'Ícone'}
+                          className="w-6 h-6 object-contain"
                         />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-neutral-800 truncate">
+                        <p className="text-xs font-semibold text-neutral-800 dark:text-neutral-100 truncate">
                           {(selectedElement as IconElement).iconId || 'Ícone'}
                         </p>
-                        <p className="text-[10px] text-neutral-400 truncate">
+                        <p className="text-[10px] text-neutral-400 dark:text-neutral-500 truncate">
                           {(selectedElement as IconElement).category || 'Símbolo'}
                         </p>
                       </div>
@@ -881,13 +931,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-neutral-600 font-medium mb-1">Cor do Ícone</label>
+                    <label className="block text-neutral-600 dark:text-neutral-300 font-medium mb-1">Cor do Ícone</label>
                     <div className="flex items-center gap-2">
                       <input
                         type="color"
                         value={(selectedElement as IconElement).color || '#000000'}
                         onChange={(e) => updateElement(selectedElement.id, { color: e.target.value })}
-                        className="w-8 h-8 rounded border border-neutral-300 cursor-pointer p-0.5 bg-white"
+                        className="w-8 h-8 rounded border border-neutral-300 dark:border-neutral-600 cursor-pointer p-0.5 bg-white dark:bg-neutral-800"
                       />
                       <div className="flex gap-1.5 flex-wrap">
                         {[
@@ -902,7 +952,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                             type="button"
                             title={c.label}
                             onClick={() => updateElement(selectedElement.id, { color: c.col })}
-                            className={`w-6 h-6 rounded-full border border-neutral-300 transition-transform ${
+                            className={`w-6 h-6 rounded-full border border-neutral-300 dark:border-neutral-600 transition-transform ${
                               (selectedElement as IconElement).color === c.col ? 'scale-110 ring-2 ring-blue-500' : 'hover:scale-105'
                             }`}
                             style={{ backgroundColor: c.col }}
@@ -914,62 +964,174 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 </div>
               )}
 
+              {/* 7. SHAPE Element */}
+              {selectedElement.type === 'shape' && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Tipo de Forma</label>
+                    <div className="grid grid-cols-3 gap-1">
+                      {[
+                        { id: 'line', label: 'Linha' },
+                        { id: 'rect', label: 'Retângulo' },
+                        { id: 'circle', label: 'Círculo' },
+                      ].map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => updateElement(selectedElement.id, { shapeType: st.id as ShapeElement['shapeType'] })}
+                          className={`py-1.5 px-2 rounded border text-xs font-medium cursor-pointer ${
+                            (selectedElement as ShapeElement).shapeType === st.id
+                              ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 border-neutral-900 dark:border-neutral-100'
+                              : 'border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Preenchimento</label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="color"
+                          value={
+                            (selectedElement as ShapeElement).fill === 'transparent'
+                              ? '#ffffff'
+                              : (selectedElement as ShapeElement).fill || '#000000'
+                          }
+                          onChange={(e) => updateElement(selectedElement.id, { fill: e.target.value })}
+                          className="w-7 h-7 rounded border border-neutral-300 dark:border-neutral-600 cursor-pointer p-0.5 bg-white dark:bg-neutral-800"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateElement(selectedElement.id, {
+                              fill: (selectedElement as ShapeElement).fill === 'transparent' ? '#000000' : 'transparent',
+                            })
+                          }
+                          className={`px-2 py-1 rounded border text-[10px] cursor-pointer ${
+                            (selectedElement as ShapeElement).fill === 'transparent'
+                              ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 border-neutral-900 dark:border-neutral-100'
+                              : 'border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+                          }`}
+                        >
+                          Sem fundo
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-neutral-600 dark:text-neutral-300 mb-1 font-medium">Cor da Borda</label>
+                      <input
+                        type="color"
+                        value={(selectedElement as ShapeElement).stroke || '#000000'}
+                        onChange={(e) => updateElement(selectedElement.id, { stroke: e.target.value })}
+                        className="w-7 h-7 rounded border border-neutral-300 dark:border-neutral-600 cursor-pointer p-0.5 bg-white dark:bg-neutral-800"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-neutral-600 dark:text-neutral-300 mb-1">
+                      <span>Espessura da linha</span>
+                      <span className="font-mono">{(selectedElement as ShapeElement).strokeWidth} mm</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={5}
+                      step={0.1}
+                      value={(selectedElement as ShapeElement).strokeWidth}
+                      onChange={(e) => updateElement(selectedElement.id, { strokeWidth: Number(e.target.value) })}
+                      className="w-full accent-neutral-900 dark:accent-blue-500"
+                    />
+                  </div>
+                </div>
+              )}
+
               {/* --- Transform & Dimension in mm --- */}
-              <div className="pt-3 border-t border-neutral-100 space-y-2">
-                <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block">
+              <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800 space-y-2">
+                <span className="text-[10px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-wider block">
                   Posição & Tamanho (mm)
                 </span>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="text-neutral-500 text-[11px]">Largura</span>
+                    <span className="text-neutral-500 dark:text-neutral-400 text-[11px]">Largura</span>
                     <input
                       type="number"
-                      min={2}
+                      min={1}
                       max={project.widthMm}
+                      step={0.5}
                       value={selectedElement.width}
-                      onChange={(e) => updateElement(selectedElement.id, { width: Number(e.target.value) || 5 })}
-                      className="w-full px-2 py-1 border border-neutral-200 rounded font-mono"
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        if (Number.isFinite(v) && v >= 0.5) {
+                          updateElement(selectedElement.id, { width: v });
+                        }
+                      }}
+                      className="w-full px-2 py-1 border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded font-mono"
                     />
                   </div>
 
                   <div>
-                    <span className="text-neutral-500 text-[11px]">Altura</span>
+                    <span className="text-neutral-500 dark:text-neutral-400 text-[11px]">Altura</span>
                     <input
                       type="number"
-                      min={2}
+                      min={1}
                       max={project.heightMm}
+                      step={0.5}
                       value={selectedElement.height}
-                      onChange={(e) => updateElement(selectedElement.id, { height: Number(e.target.value) || 5 })}
-                      className="w-full px-2 py-1 border border-neutral-200 rounded font-mono"
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        if (Number.isFinite(v) && v >= 0.5) {
+                          updateElement(selectedElement.id, { height: v });
+                        }
+                      }}
+                      className="w-full px-2 py-1 border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded font-mono"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="text-neutral-500 text-[11px]">Pos X</span>
+                    <span className="text-neutral-500 dark:text-neutral-400 text-[11px]">Pos X</span>
                     <input
                       type="number"
+                      step={0.5}
                       value={selectedElement.x}
-                      onChange={(e) => updateElement(selectedElement.id, { x: Number(e.target.value) || 0 })}
-                      className="w-full px-2 py-1 border border-neutral-200 rounded font-mono"
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        if (Number.isFinite(v)) {
+                          updateElement(selectedElement.id, { x: v });
+                        }
+                      }}
+                      className="w-full px-2 py-1 border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded font-mono"
                     />
                   </div>
 
                   <div>
-                    <span className="text-neutral-500 text-[11px]">Pos Y</span>
+                    <span className="text-neutral-500 dark:text-neutral-400 text-[11px]">Pos Y</span>
                     <input
                       type="number"
+                      step={0.5}
                       value={selectedElement.y}
-                      onChange={(e) => updateElement(selectedElement.id, { y: Number(e.target.value) || 0 })}
-                      className="w-full px-2 py-1 border border-neutral-200 rounded font-mono"
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        if (Number.isFinite(v)) {
+                          updateElement(selectedElement.id, { y: v });
+                        }
+                      }}
+                      className="w-full px-2 py-1 border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded font-mono"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <span className="text-neutral-500 text-[11px]">Rotação</span>
+                  <span className="text-neutral-500 dark:text-neutral-400 text-[11px]">Rotação</span>
                   <div className="flex items-center gap-2">
                     <input
                       type="range"
@@ -977,9 +1139,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       max={360}
                       value={selectedElement.rotation || 0}
                       onChange={(e) => updateElement(selectedElement.id, { rotation: Number(e.target.value) })}
-                      className="w-full accent-neutral-900"
+                      className="w-full accent-neutral-900 dark:accent-blue-500"
                     />
-                    <span className="font-mono text-neutral-600 w-10 text-right">
+                    <span className="font-mono text-neutral-600 dark:text-neutral-300 w-10 text-right">
                       {selectedElement.rotation || 0}°
                     </span>
                   </div>
@@ -987,36 +1149,36 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </div>
 
               {/* --- Alignment Controls --- */}
-              <div className="pt-3 border-t border-neutral-100 space-y-2">
-                <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block">
+              <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800 space-y-2">
+                <span className="text-[10px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-wider block">
                   Alinhar na Etiqueta
                 </span>
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => alignSelectedElement('center-h')}
-                    className="py-1 px-2 border border-neutral-200 hover:bg-neutral-50 rounded text-neutral-700 text-xs cursor-pointer"
+                    className="py-1 px-2 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded text-neutral-700 dark:text-neutral-200 text-xs cursor-pointer"
                   >
                     Centralizar H
                   </button>
                   <button
                     type="button"
                     onClick={() => alignSelectedElement('center-v')}
-                    className="py-1 px-2 border border-neutral-200 hover:bg-neutral-50 rounded text-neutral-700 text-xs cursor-pointer"
+                    className="py-1 px-2 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded text-neutral-700 dark:text-neutral-200 text-xs cursor-pointer"
                   >
                     Centralizar V
                   </button>
                   <button
                     type="button"
                     onClick={() => alignSelectedElement('left')}
-                    className="py-1 px-2 border border-neutral-200 hover:bg-neutral-50 rounded text-neutral-700 text-xs cursor-pointer"
+                    className="py-1 px-2 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded text-neutral-700 dark:text-neutral-200 text-xs cursor-pointer"
                   >
                     Margem Esq.
                   </button>
                   <button
                     type="button"
                     onClick={() => alignSelectedElement('right')}
-                    className="py-1 px-2 border border-neutral-200 hover:bg-neutral-50 rounded text-neutral-700 text-xs cursor-pointer"
+                    className="py-1 px-2 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded text-neutral-700 dark:text-neutral-200 text-xs cursor-pointer"
                   >
                     Margem Dir.
                   </button>
@@ -1024,22 +1186,22 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </div>
 
               {/* --- Layer Quick Actions --- */}
-              <div className="pt-3 border-t border-neutral-100 space-y-2">
-                <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block">
+              <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800 space-y-2">
+                <span className="text-[10px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-wider block">
                   Ordem das Camadas
                 </span>
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => bringToFront(selectedElement.id)}
-                    className="py-1 px-2 border border-neutral-200 hover:bg-neutral-50 rounded text-neutral-700 text-xs flex items-center justify-center gap-1 cursor-pointer"
+                    className="py-1 px-2 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded text-neutral-700 dark:text-neutral-200 text-xs flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <ArrowUp className="w-3 h-3" /> Trazer Frente
                   </button>
                   <button
                     type="button"
                     onClick={() => sendToBack(selectedElement.id)}
-                    className="py-1 px-2 border border-neutral-200 hover:bg-neutral-50 rounded text-neutral-700 text-xs flex items-center justify-center gap-1 cursor-pointer"
+                    className="py-1 px-2 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded text-neutral-700 dark:text-neutral-200 text-xs flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <ArrowDown className="w-3 h-3" /> Enviar Fundo
                   </button>
