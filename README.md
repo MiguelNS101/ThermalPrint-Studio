@@ -195,6 +195,18 @@ O aplicativo já inclui a configuração nativa do **Capacitor 8** e a pasta `an
    - O arquivo `.apk` será gerado em `android/app/build/outputs/apk/debug/app-debug.apk`.
    - Transfira para o seu celular Android e instale diretamente!
 
+### Build Automático e Release via GitHub Actions
+
+O repositório inclui o workflow `.github/workflows/android-release.yml` para gerar o APK e publicar um **GitHub Release** automaticamente:
+
+- **Automático por Tag**: faça push de uma tag iniciada com `v` (ex: `git tag v1.0.0 && git push origin v1.0.0`) para compilar o APK e publicar o Release com o `.apk` e o checksum `.sha256`.
+- **Execução Manual**: acesse **Actions > Build Android APK & Release > Run workflow** no GitHub. Informe uma tag (ex: `v1.0.0`) para criar um Release ou deixe em branco para baixar o APK apenas como artefato.
+- **Assinatura de Produção (Opcional)**: por padrão, sem secrets configurados, o workflow gera um APK `debug` instalável. Para gerar um APK `release` assinado com sua chave, cadastre os seguintes **Repository Secrets** no GitHub:
+  - `ANDROID_KEYSTORE_BASE64` (arquivo `.jks`/`.keystore` convertido em Base64)
+  - `ANDROID_KEYSTORE_PASSWORD`
+  - `ANDROID_KEY_ALIAS`
+  - `ANDROID_KEY_PASSWORD`
+
 ---
 
 ## 📖 Guia Básico de Uso
