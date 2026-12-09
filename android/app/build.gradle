@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+def rawVersionCode = System.getenv("VERSION_CODE")?.trim()
+def resolvedVersionCode = (rawVersionCode && rawVersionCode.isInteger()) ? rawVersionCode.toInteger() : 1
+def resolvedVersionName = System.getenv("VERSION_NAME")?.trim() ?: "1.0"
+def releaseKeystorePath = System.getenv("KEYSTORE_FILE")?.trim()
+def hasReleaseKeystore = releaseKeystorePath && file(releaseKeystorePath).exists()
+
 android {
     namespace = "com.thermalprint.labelmaker"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +13,8 @@ android {
         applicationId "com.thermalprint.labelmaker"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode (System.getenv("VERSION_CODE") ?: "1").toInteger()
-        versionName System.getenv("VERSION_NAME") ?: "1.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,11 +22,10 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    signingConfigs {
-        release {
-            def keystorePath = System.getenv("KEYSTORE_FILE")
-            if (keystorePath && file(keystorePath).exists()) {
-                storeFile file(keystorePath)
+    if (hasReleaseKeystore) {
+        signingConfigs {
+            release {
+                storeFile file(releaseKeystorePath)
                 storePassword System.getenv("KEYSTORE_PASSWORD")
                 keyAlias System.getenv("KEY_ALIAS")
                 keyPassword System.getenv("KEY_PASSWORD")
@@ -29,8 +34,7 @@ android {
     }
     buildTypes {
         release {
-            def keystorePath = System.getenv("KEYSTORE_FILE")
-            if (keystorePath && file(keystorePath).exists()) {
+            if (hasReleaseKeystore) {
                 signingConfig signingConfigs.release
             }
             minifyEnabled false
